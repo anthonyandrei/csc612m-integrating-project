@@ -39,19 +39,51 @@ static const float vectors[][3] = {
 };
 
 /**
- * Computes a reference cosine directly in double precision.
- * @param a First three-dimensional vector.
- * @param b Second three-dimensional vector.
+ * Computes a reference cosine directly in double precision for arbitrary dimension.
+ * @param a First vector of dim floats.
+ * @param b Second vector of dim floats.
+ * @param dim Vector dimension.
  * @return Cosine similarity of the nonzero input vectors.
  */
-static double reference_score(const float* a, const float* b) {
+static double reference_score_dim(const float* a, const float* b, uint32_t dim) {
     double dot = 0, aa = 0, bb = 0;
-    for (int i = 0; i < 3; i++) {
+    for (uint32_t i = 0; i < dim; i++) {
         dot += (double)a[i] * b[i];
         aa += (double)a[i] * a[i];
         bb += (double)b[i] * b[i];
     }
     return dot / (sqrt(aa) * sqrt(bb));
+}
+
+static double reference_score(const float* a, const float* b) {
+    return reference_score_dim(a, b, 3);
+}
+
+/* 11-dimensional fixture (8-float AVX2 batch + 3 remainder elements). */
+static const float rem_vectors[6][11] = {
+    { 3,  4,  0,  1,  0,  0,  0,  0,  0,  0,  2}, /* 50: Query */
+    { 6,  8,  0,  2,  0,  0,  0,  0,  0,  0,  4}, /* 30: Same direction (cos = 1.0) */
+    { 0,  2,  0,  0,  0,  0,  0,  0,  0,  0,  0}, /* 40: Tie high (cos = 4/sqrt(30)) */
+    { 0,  1,  0,  0,  0,  0,  0,  0,  0,  0,  0}, /* 10: Tie low  (cos = 4/sqrt(30)) */
+    {-3, -4,  0, -1,  0,  0,  0,  0,  0,  0, -2}, /* 20: Opposite (cos = -1.0) */
+    { 0,  0,  1,  0,  1,  0,  1,  0,  1,  1,  0}  /* 60: Orthogonal (cos = 0.0) */
+};
+
+static int write_remainder_fixture(const char* path) {
+    MovieHeader header = {{'M', 'V', 'E', '1'}, 6, 11};
+    FILE* file = fopen(path, "wb");
+    if (!file)
+        return 0;
+    int ok = fwrite(&header, sizeof(header), 1, file) == 1;
+    for (uint32_t i = 0; i < header.num_movies; i++) {
+        MovieMetadataRecord record = {ids[i], ""};
+        strcpy(record.title, titles[i]);
+        ok &= fwrite(&record, sizeof(record), 1, file) == 1;
+    }
+    for (uint32_t i = 0; i < header.num_movies; i++) {
+        ok &= fwrite(rem_vectors[i], sizeof(rem_vectors[i]), 1, file) == 1;
+    }
+    return fclose(file) == 0 && ok;
 }
 
 /**
@@ -224,6 +256,40 @@ int main(void) {
         }
     }
     CHECK(found == 1);
+    CHECK(fclose(file) == 0);
+    file = NULL;
+
+    /* Verify AVX2 batch + remainder dimension (dim = 11) across scalar, simd, and both modes */
+    CHECK(write_remainder_fixture(fixture));
+    const char* modes[] = {"scalar", "simd", "both"};
+    for (size_t m = 0; m < 3; m++) {
+        snprintf(command, sizeof(command), SEARCH_COMMAND " %s 50 5 %s > %s 2>&1", fixture, modes[m], output);
+        CHECK(system(command) == 0);
+        file = fopen(output, "r");
+        CHECK(file != NULL);
+        CHECK(fgets(line, sizeof(line), file) != NULL);
+        CHECK(fgets(line, sizeof(line), file) != NULL);
+        double prep_ms = -1.0, med_ms = -1.0;
+        CHECK(sscanf(line, "candidate_normalization_ms=%lf query_median_ms=%lf", &prep_ms, &med_ms) == 2);
+        CHECK(isfinite(prep_ms) && prep_ms >= 0 && isfinite(med_ms) && med_ms >= 0);
+        if (m == 2) {
+            CHECK(strstr(line, "scalar_normalization_ms=") != NULL);
+            CHECK(strstr(line, "simd_normalization_ms=") != NULL);
+        }
+        for (int i = 0; i < 5; i++) {
+            unsigned long long id;
+            double score;
+            int index = expected[i];
+            CHECK(fgets(line, sizeof(line), file) != NULL);
+            CHECK(sscanf(line, "result\t%llu\t%127[^\t]\t%lf", &id, title, &score) == 3);
+            CHECK(id == ids[index] && strcmp(title, titles[index]) == 0);
+            CHECK(isfinite(score) && fabs(score - reference_score_dim(rem_vectors[0], rem_vectors[index], 11)) <= SCORE_TOLERANCE);
+        }
+        CHECK(fgets(line, sizeof(line), file) == NULL);
+        CHECK(fclose(file) == 0);
+        file = NULL;
+    }
+
     passed = 1;
 cleanup:
     if (file)
