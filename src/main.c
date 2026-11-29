@@ -3,6 +3,7 @@
  */
 #include "movie_loader.h"
 #include "movie_search.h"
+#include "movie_search_mt.h"
 #include <errno.h>
 #include <inttypes.h>
 #include <stdio.h>
@@ -152,15 +153,17 @@ enum SearchMode {
     MODE_SCALAR = 0,
     MODE_SIMD = 1,
     MODE_BOTH = 2,
-    MODE_PARTITIONED = 3
+    MODE_PARTITIONED = 3,
+    MODE_MULTICORE = 4
 };
 
 /**
  * Runs a fixed-query benchmark and prints its ordered top-K results.
  *
  * Arguments are the corpus path, query movie ID, K, and optional mode
- * [scalar|simd|both|partitioned]. The partitioned mode accepts one more
- * optional argument, the partition count (default 4).
+ * [scalar|simd|both|partitioned|multicore]. The partitioned mode accepts one more
+ * optional argument, the partition count (default 4); the multicore mode accepts
+ * an optional worker (OpenMP thread) count (default 4).
  * One warmup precedes RUNS measured searches; loading and printing are excluded
  * from query timing. Candidate normalization is timed separately.
  * In partitioned mode, scoring, partitioning, per-partition heap selection and
@@ -169,12 +172,17 @@ enum SearchMode {
  * @param argc Argument count, including the program name; 4 to 6.
  * @param argv Argument strings: program name, corpus path, query ID, K, optional mode,
  *             and optional partition count.
+ * In multicore mode, query normalization, AVX2 scoring, per-worker heaps, thread
+ * coordination and the sequential merge/sort are all inside the timed query, and
+ * the result is verified against a full-sort reference (untimed) before printing.
  * @return 0 on success, or 1 for invalid input, an allocation failure, or a
- *         partitioned-result mismatch.
+ *         partitioned/multicore result mismatch.
  */
 int main(int argc, char** argv) {
     uint64_t id, k;
     uint64_t partition_count = 4;
+    uint64_t thread_count = 4;
+    int rc = 0;
     MovieCorpus* corpus = NULL;
     enum SearchMode mode = MODE_BOTH;
 
@@ -187,19 +195,25 @@ int main(int argc, char** argv) {
             mode = MODE_BOTH;
         } else if (strcmp(argv[4], "partitioned") == 0 || strcmp(argv[4], "--partitioned") == 0) {
             mode = MODE_PARTITIONED;
+        } else if (strcmp(argv[4], "multicore") == 0 || strcmp(argv[4], "--multicore") == 0) {
+            mode = MODE_MULTICORE;
         } else {
-            fprintf(stderr, "Unknown mode: %s (expected scalar, simd, both, or partitioned)\n", argv[4]);
+            fprintf(stderr, "Unknown mode: %s (expected scalar, simd, both, partitioned, or multicore)\n", argv[4]);
             return 1;
         }
-        if (argc == 6 && (mode != MODE_PARTITIONED ||
-                          !parse_positive(argv[5], &partition_count) ||
-                          partition_count > MAX_PARTITIONS)) {
-            fprintf(stderr, "Usage: movie_search <corpus.bin> <query-id> <K> partitioned [1..%d partitions]\n",
-                    MAX_PARTITIONS);
-            return 1;
+        if (argc == 6) {
+            uint64_t* arg = (mode == MODE_MULTICORE) ? &thread_count : &partition_count;
+            uint64_t limit = (mode == MODE_MULTICORE) ? MT_MAX_THREADS : MAX_PARTITIONS;
+            if ((mode != MODE_PARTITIONED && mode != MODE_MULTICORE) ||
+                !parse_positive(argv[5], arg) || *arg > limit) {
+                fprintf(stderr, "Usage: movie_search <corpus.bin> <query-id> <K> "
+                                "[partitioned [1..%d] | multicore [1..%d threads]]\n",
+                        MAX_PARTITIONS, MT_MAX_THREADS);
+                return 1;
+            }
         }
     } else if (argc != 4) {
-        fprintf(stderr, "Usage: movie_search <corpus.bin> <query-id> <K> [scalar|simd|both|partitioned [partitions]]\n");
+        fprintf(stderr, "Usage: movie_search <corpus.bin> <query-id> <K> [scalar|simd|both|partitioned [partitions]|multicore [threads]]\n");
         return 1;
     }
 
@@ -249,13 +263,30 @@ int main(int argc, char** argv) {
     MovieResult* scratch = NULL;
     MovieResult* work = NULL;
     MovieResult* expected = NULL;
-    if (mode == MODE_PARTITIONED) {
+    if (mode == MODE_PARTITIONED || mode == MODE_MULTICORE) {
         parts = (CandidateRange*)malloc((size_t)partition_count * sizeof(*parts));
         topk = (MovieResult*)malloc((size_t)k * sizeof(*topk));
         scratch = (MovieResult*)malloc((size_t)partition_count * (size_t)k * sizeof(*scratch));
         work = (MovieResult*)malloc(candidates * sizeof(*work));
         expected = (MovieResult*)malloc((size_t)k * sizeof(*expected));
         if (!parts || !topk || !scratch || !work || !expected) {
+            fprintf(stderr, "Allocation failed\n");
+            free(parts);
+            free(topk);
+            free(scratch);
+            free(work);
+            free(expected);
+            free(normalized_vectors);
+            free(normalized_query);
+            free(results);
+            free_movie_corpus(corpus);
+            return 1;
+        }
+    }
+    MovieMatch* matches = NULL;
+    if (mode == MODE_MULTICORE) {
+        matches = (MovieMatch*)malloc((size_t)k * sizeof(*matches));
+        if (!matches) {
             fprintf(stderr, "Allocation failed\n");
             free(parts);
             free(topk);
@@ -284,6 +315,7 @@ int main(int argc, char** argv) {
     double scalar_median_ms = 0.0;
     double simd_median_ms = 0.0;
     double partitioned_median_ms = 0.0;
+    double multicore_median_ms = 0.0;
     double run_times[RUNS];
 
     /* 1. Scalar Scoring Loop (when mode is scalar or both) */
@@ -356,6 +388,43 @@ int main(int argc, char** argv) {
         shown = topk;
     }
 
+    /* 4. Multicore SIMD search. Query normalization, scoring, per-worker heaps,
+     * thread coordination and the sequential merge/sort are all inside the
+     * timed call. */
+    size_t mt_selected = 0;
+    int mt_threads_used = 0;
+    if (mode == MODE_MULTICORE) {
+        for (int run = -1; run < RUNS; run++) {
+            double run_start = get_time_ms();
+            MtStatus mt = search_multicore(corpus, query, normalized_vectors, (size_t)k,
+                                           (int)thread_count, matches, &mt_selected,
+                                           &mt_threads_used);
+            double run_end = get_time_ms();
+            if (mt != MT_OK) {
+                fprintf(stderr, "Multicore search failed: %s\n", mt_status_to_string(mt));
+                rc = 1;
+                goto cleanup;
+            }
+            if (run >= 0)
+                run_times[run] = run_end - run_start;
+        }
+        qsort(run_times, RUNS, sizeof(double), compare_double);
+        multicore_median_ms = (run_times[RUNS / 2 - 1] + run_times[RUNS / 2]) / 2.0;
+
+        /* Untimed check against a full sort of identical SIMD scores. */
+        size_t n_scored = score_candidates(corpus, query, normalized_vectors,
+                                           normalized_query, results, 1);
+        size_t expected_count = select_top_k_reference(results, n_scored, (size_t)k, work, expected);
+        int ok = (mt_selected == expected_count);
+        for (size_t i = 0; ok && i < expected_count; i++)
+            ok = (matches[i].id == expected[i].id && matches[i].score == expected[i].score);
+        if (!ok) {
+            fprintf(stderr, "Multicore result differs from full-sort reference\n");
+            rc = 1;
+            goto cleanup;
+        }
+    }
+
     printf("movies=%u dimension=%u query=%" PRIu64 " K=%" PRIu64 " runs=%d warmups=1\n",
            corpus->num_movies, corpus->vector_dim, id, k, RUNS);
 
@@ -368,6 +437,10 @@ int main(int argc, char** argv) {
     } else if (mode == MODE_PARTITIONED) {
         printf("candidate_normalization_ms=%.6f query_median_ms=%.6f partitions=%" PRIu64 " verify=ok\n",
                preparation_ms, partitioned_median_ms, partition_count);
+    } else if (mode == MODE_MULTICORE) {
+        printf("candidate_normalization_ms=%.6f query_median_ms=%.6f threads=%" PRIu64
+               " threads_used=%d verify=ok\n",
+               preparation_ms, multicore_median_ms, thread_count, mt_threads_used);
     } else {
         printf("candidate_normalization_ms=%.6f query_median_ms=%.6f scalar_median_ms=%.6f simd_median_ms=%.6f",
                preparation_ms, simd_median_ms, scalar_median_ms, simd_median_ms);
@@ -377,12 +450,22 @@ int main(int argc, char** argv) {
         putchar('\n');
     }
 
-    for (size_t i = 0; i < (size_t)k; i++) {
-        printf("result\t%" PRIu64 "\t", shown[i].id);
-        const char* title = corpus->titles[shown[i].index];
-        print_title(title);
-        printf("\t%.9g\n", shown[i].score);
+    if (mode == MODE_MULTICORE) {
+        for (size_t i = 0; i < mt_selected; i++) {
+            printf("result\t%" PRIu64 "\t", matches[i].id);
+            print_title(matches[i].title);
+            printf("\t%.9g\n", matches[i].score);
+        }
+    } else {
+        for (size_t i = 0; i < (size_t)k; i++) {
+            printf("result\t%" PRIu64 "\t", shown[i].id);
+            const char* title = corpus->titles[shown[i].index];
+            print_title(title);
+            printf("\t%.9g\n", shown[i].score);
+        }
     }
+cleanup:
+    free(matches);
     free(parts);
     free(topk);
     free(scratch);
@@ -392,5 +475,5 @@ int main(int argc, char** argv) {
     free(normalized_query);
     free(results);
     free_movie_corpus(corpus);
-    return 0;
+    return rc;
 }
