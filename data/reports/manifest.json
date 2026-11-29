@@ -1,0 +1,35 @@
+{
+  "generated_utc": "2026-11-29T11:09:53Z",
+  "inputs": {
+    "plots": {
+      "path": "data\\raw\\MovieSummaries\\plot_summaries.txt",
+      "sha256": "718ab6d359fbae81b8f7d224fb4d9f3d8fc1010b495ba458baaf7936b29d680d"
+    },
+    "metadata": {
+      "path": "data\\raw\\MovieSummaries\\movie.metadata.tsv",
+      "sha256": "6152760aa98c0c261a3eec50dff73293e93b7e899e4be07ffeb86c27ddecb0f5"
+    }
+  },
+  "output": {
+    "path": "data\\full_movies.bin",
+    "sha256": "89cef718f36158faed7193bac0dcda1a61b7bce704a15300a5faf710dc02c8a0",
+    "num_movies": 42207,
+    "vector_dim": 384
+  },
+  "contract": {
+    "magic": "MVE1",
+    "default_dim": 384,
+    "title_max_len": 128,
+    "encoder": "sentence-transformers/all-MiniLM-L6-v2",
+    "max_tokens": 254,
+    "long_plot": "chunk_mean_pool"
+  },
+  "counts": {
+    "raw_lines": 42306,
+    "accepted": 42207,
+    "rejected": 99,
+    "by_reason": {
+      "no_metadata_match": 99
+    }
+  }
+}
