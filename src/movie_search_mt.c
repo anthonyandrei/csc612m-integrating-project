@@ -27,51 +27,6 @@ static int is_nonfinite(float v) {
     return (bits & 0x7F800000u) == 0x7F800000u;
 }
 
-/*
- * K-bounded heap. The root is the LOWEST-ranked retained result, so a new
- * candidate only has to beat the root to enter. Ranking comes from
- * movie_result_ranks_before (score desc, ID asc), the same rule as the
- * serial partitioned path and the full-sort reference.
- */
-static void sift_up(MovieResult* h, size_t i) {
-    while (i > 0) {
-        size_t parent = (i - 1) / 2;
-        if (!movie_result_ranks_before(&h[parent], &h[i]))
-            break;
-        MovieResult t = h[parent];
-        h[parent] = h[i];
-        h[i] = t;
-        i = parent;
-    }
-}
-
-static void sift_down(MovieResult* h, size_t n, size_t i) {
-    for (;;) {
-        size_t l = 2 * i + 1, r = l + 1, w = i; /* w = lowest-ranked of node and children */
-        if (l < n && movie_result_ranks_before(&h[w], &h[l]))
-            w = l;
-        if (r < n && movie_result_ranks_before(&h[w], &h[r]))
-            w = r;
-        if (w == i)
-            break;
-        MovieResult t = h[w];
-        h[w] = h[i];
-        h[i] = t;
-        i = w;
-    }
-}
-
-static void heap_offer(MovieResult* h, size_t* n, size_t cap, const MovieResult* r) {
-    if (*n < cap) {
-        h[*n] = *r;
-        sift_up(h, *n);
-        (*n)++;
-    } else if (cap > 0 && movie_result_ranks_before(r, &h[0])) {
-        h[0] = *r;
-        sift_down(h, cap, 0);
-    }
-}
-
 MtStatus search_multicore(const MovieCorpus* corpus, uint32_t query,
                           const float* normalized_vectors, size_t k,
                           int num_threads, MovieMatch* out, size_t* out_count,
@@ -144,9 +99,12 @@ MtStatus search_multicore(const MovieCorpus* corpus, uint32_t query,
             actual_threads = omp_get_num_threads();
 #endif
         }
-        /* One iteration per range, so all ranges run even with a smaller team. */
+        /* One iteration per range, so all ranges run even with a smaller team.
+         * The loop variable is declared outside the for: MSVC's OpenMP 2.0 rejects
+         * a declaration in the for-init (error C3015). */
+        int p;
         #pragma omp for schedule(static, 1)
-        for (int p = 0; p < num_threads; p++) {
+        for (p = 0; p < num_threads; p++) {
             MovieResult* heap = store + offs[p];
             size_t n = 0;
             int invalid = 0;
@@ -161,7 +119,7 @@ MtStatus search_multicore(const MovieCorpus* corpus, uint32_t query,
                 r.id = corpus->wiki_ids[i];
                 r.index = i;
                 r.score = score;
-                heap_offer(heap, &n, caps[p], &r);
+                topk_heap_offer(heap, &n, caps[p], &r);
             }
             kept[p] = n;
             bad[p] = invalid;

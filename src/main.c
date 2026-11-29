@@ -256,49 +256,46 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    /* Extra buffers for the partitioned mode only; free(NULL) is harmless otherwise. */
+    /* Mode-specific buffers; free(NULL) is harmless for the ones a mode does not use.
+     *   partitioned: parts, topk, scratch (serial partition selection)
+     *   partitioned and multicore: work, expected (untimed full-sort reference)
+     *   multicore: matches (the search allocates its own per-worker heaps) */
     size_t candidates = (size_t)corpus->num_movies - 1;
     CandidateRange* parts = NULL;
     MovieResult* topk = NULL;
     MovieResult* scratch = NULL;
     MovieResult* work = NULL;
     MovieResult* expected = NULL;
-    if (mode == MODE_PARTITIONED || mode == MODE_MULTICORE) {
+    MovieMatch* matches = NULL;
+    int alloc_ok = 1;
+    if (mode == MODE_PARTITIONED) {
         parts = (CandidateRange*)malloc((size_t)partition_count * sizeof(*parts));
         topk = (MovieResult*)malloc((size_t)k * sizeof(*topk));
         scratch = (MovieResult*)malloc((size_t)partition_count * (size_t)k * sizeof(*scratch));
+        alloc_ok = parts && topk && scratch;
+    }
+    if (mode == MODE_PARTITIONED || mode == MODE_MULTICORE) {
         work = (MovieResult*)malloc(candidates * sizeof(*work));
         expected = (MovieResult*)malloc((size_t)k * sizeof(*expected));
-        if (!parts || !topk || !scratch || !work || !expected) {
-            fprintf(stderr, "Allocation failed\n");
-            free(parts);
-            free(topk);
-            free(scratch);
-            free(work);
-            free(expected);
-            free(normalized_vectors);
-            free(normalized_query);
-            free(results);
-            free_movie_corpus(corpus);
-            return 1;
-        }
+        alloc_ok = alloc_ok && work && expected;
     }
-    MovieMatch* matches = NULL;
     if (mode == MODE_MULTICORE) {
         matches = (MovieMatch*)malloc((size_t)k * sizeof(*matches));
-        if (!matches) {
-            fprintf(stderr, "Allocation failed\n");
-            free(parts);
-            free(topk);
-            free(scratch);
-            free(work);
-            free(expected);
-            free(normalized_vectors);
-            free(normalized_query);
-            free(results);
-            free_movie_corpus(corpus);
-            return 1;
-        }
+        alloc_ok = alloc_ok && matches;
+    }
+    if (!alloc_ok) {
+        fprintf(stderr, "Allocation failed\n");
+        free(matches);
+        free(parts);
+        free(topk);
+        free(scratch);
+        free(work);
+        free(expected);
+        free(normalized_vectors);
+        free(normalized_query);
+        free(results);
+        free_movie_corpus(corpus);
+        return 1;
     }
     const MovieResult* shown = results;
 
