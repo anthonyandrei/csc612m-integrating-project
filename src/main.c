@@ -112,17 +112,45 @@ static inline float scalar_dot(const float* a, const float* b, uint32_t dim) {
 }
 
 /**
+ * Normalizes all candidate vectors (excluding the query) once before timed
+ * queries and returns the elapsed preparation time in milliseconds.
+ *
+ * @param corpus              Loaded corpus.
+ * @param query               Corpus index of the query movie, which is skipped.
+ * @param normalized_vectors  Destination buffer, num_movies * vector_dim floats.
+ * @param use_simd            Nonzero to use AVX2 SIMD normalization, zero for scalar.
+ * @return Elapsed candidate normalization time in milliseconds.
+ */
+static double normalize_candidates(const MovieCorpus* corpus, uint32_t query,
+                                   float* normalized_vectors, int use_simd) {
+    uint32_t vector_dim = corpus->vector_dim;
+    double start = get_time_ms();
+    for (uint32_t i = 0; i < corpus->num_movies; i++) {
+        if (i != query) {
+            const float* original_vector = corpus->vectors + (size_t)i * vector_dim;
+            float* normalized_vector = normalized_vectors + (size_t)i * vector_dim;
+            if (use_simd)
+                normalize_movie_simd(original_vector, normalized_vector, vector_dim);
+            else
+                normalize_movie(original_vector, normalized_vector, vector_dim);
+        }
+    }
+    return get_time_ms() - start;
+}
+
+/**
  * Normalizes the query, then scores every other movie against it in corpus order.
  *
  * Every search mode calls this, so query normalization, query exclusion and
  * score accumulation cannot drift apart between the scalar, SIMD and
- * partitioned paths. Only the dot product differs, chosen by use_simd.
+ * partitioned paths. When use_simd is nonzero, both query normalization and
+ * dot-product scoring use the AVX2 kernels.
  * @param corpus Loaded corpus.
  * @param query Corpus index of the query movie, which is skipped.
  * @param normalized_vectors Normalized candidate vectors, num_movies * vector_dim floats.
  * @param normalized_query Scratch buffer for the normalized query, vector_dim floats.
  * @param results Receives one MovieResult per candidate; room for num_movies - 1.
- * @param use_simd Nonzero to score with the AVX2 kernel, zero for the scalar loop.
+ * @param use_simd Nonzero to normalize and score with AVX2 kernels, zero for scalar.
  * @return Number of candidates written, num_movies - 1.
  */
 static size_t score_candidates(const MovieCorpus* corpus, uint32_t query,
@@ -130,7 +158,10 @@ static size_t score_candidates(const MovieCorpus* corpus, uint32_t query,
                                MovieResult* results, int use_simd) {
     uint32_t vector_dim = corpus->vector_dim;
     const float* query_vector = corpus->vectors + (size_t)query * vector_dim;
-    normalize_movie(query_vector, normalized_query, vector_dim);
+    if (use_simd)
+        normalize_movie_simd(query_vector, normalized_query, vector_dim);
+    else
+        normalize_movie(query_vector, normalized_query, vector_dim);
     size_t count = 0;
     for (uint32_t i = 0; i < corpus->num_movies; i++) {
         if (i == query)
@@ -300,15 +331,10 @@ int main(int argc, char** argv) {
     const MovieResult* shown = results;
 
     /* Candidate normalization is a one-time cost outside the query timer. */
-    double preparation_start = get_time_ms();
-    for (uint32_t i = 0; i < corpus->num_movies; i++) {
-        if (i != query) {
-            const float* original_vector = corpus->vectors + (size_t)i * vector_dim;
-            float* normalized_vector = normalized_vectors + (size_t)i * vector_dim;
-            normalize_movie(original_vector, normalized_vector, vector_dim);
-        }
-    }
-    double preparation_ms = get_time_ms() - preparation_start;
+    double scalar_norm_ms = 0.0;
+    double simd_norm_ms = 0.0;
+    double partitioned_norm_ms = 0.0;
+    double multicore_norm_ms = 0.0;
     double scalar_median_ms = 0.0;
     double simd_median_ms = 0.0;
     double partitioned_median_ms = 0.0;
@@ -317,6 +343,7 @@ int main(int argc, char** argv) {
 
     /* 1. Scalar Scoring Loop (when mode is scalar or both) */
     if (mode == MODE_SCALAR || mode == MODE_BOTH) {
+        scalar_norm_ms = normalize_candidates(corpus, query, normalized_vectors, 0);
         for (int run = -1; run < RUNS; run++) {
             double run_start = get_time_ms();
             size_t count = score_candidates(corpus, query, normalized_vectors,
@@ -332,6 +359,7 @@ int main(int argc, char** argv) {
 
     /* 2. Single-Thread SIMD Scoring Loop (when mode is simd or both) */
     if (mode == MODE_SIMD || mode == MODE_BOTH) {
+        simd_norm_ms = normalize_candidates(corpus, query, normalized_vectors, 1);
         for (int run = -1; run < RUNS; run++) {
             double run_start = get_time_ms();
             size_t count = score_candidates(corpus, query, normalized_vectors,
@@ -350,6 +378,7 @@ int main(int argc, char** argv) {
      * inside the timed region. */
     if (mode == MODE_PARTITIONED) {
         size_t selected = 0;
+        partitioned_norm_ms = normalize_candidates(corpus, query, normalized_vectors, 0);
         for (int run = -1; run < RUNS; run++) {
             double run_start = get_time_ms();
             size_t count = score_candidates(corpus, query, normalized_vectors,
@@ -391,6 +420,7 @@ int main(int argc, char** argv) {
     size_t mt_selected = 0;
     int mt_threads_used = 0;
     if (mode == MODE_MULTICORE) {
+        multicore_norm_ms = normalize_candidates(corpus, query, normalized_vectors, 1);
         for (int run = -1; run < RUNS; run++) {
             double run_start = get_time_ms();
             MtStatus mt = search_multicore(corpus, query, normalized_vectors, (size_t)k,
@@ -427,20 +457,20 @@ int main(int argc, char** argv) {
 
     if (mode == MODE_SCALAR) {
         printf("candidate_normalization_ms=%.6f query_median_ms=%.6f\n",
-               preparation_ms, scalar_median_ms);
+               scalar_norm_ms, scalar_median_ms);
     } else if (mode == MODE_SIMD) {
         printf("candidate_normalization_ms=%.6f query_median_ms=%.6f\n",
-               preparation_ms, simd_median_ms);
+               simd_norm_ms, simd_median_ms);
     } else if (mode == MODE_PARTITIONED) {
         printf("candidate_normalization_ms=%.6f query_median_ms=%.6f partitions=%" PRIu64 " verify=ok\n",
-               preparation_ms, partitioned_median_ms, partition_count);
+               partitioned_norm_ms, partitioned_median_ms, partition_count);
     } else if (mode == MODE_MULTICORE) {
         printf("candidate_normalization_ms=%.6f query_median_ms=%.6f threads=%" PRIu64
                " threads_used=%d verify=ok\n",
-               preparation_ms, multicore_median_ms, thread_count, mt_threads_used);
+               multicore_norm_ms, multicore_median_ms, thread_count, mt_threads_used);
     } else {
-        printf("candidate_normalization_ms=%.6f query_median_ms=%.6f scalar_median_ms=%.6f simd_median_ms=%.6f",
-               preparation_ms, simd_median_ms, scalar_median_ms, simd_median_ms);
+        printf("candidate_normalization_ms=%.6f query_median_ms=%.6f scalar_normalization_ms=%.6f simd_normalization_ms=%.6f scalar_median_ms=%.6f simd_median_ms=%.6f",
+               simd_norm_ms, simd_median_ms, scalar_norm_ms, simd_norm_ms, scalar_median_ms, simd_median_ms);
         if (simd_median_ms > 0.0) {
             printf(" speedup=%.2fx", scalar_median_ms / simd_median_ms);
         }

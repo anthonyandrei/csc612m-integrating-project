@@ -24,6 +24,18 @@ typedef struct {
 void normalize_movie(const float* raw, float* normalized, uint32_t dim);
 
 /**
+ * Normalizes a movie vector to unit length using 256-bit AVX2 registers.
+ * Uses overflow-safe 3-pass max-abs scaling matching normalize_movie, with
+ * scalar remainder loops for dimensions not divisible by 8. Supports in-place
+ * normalization (raw == normalized).
+ *
+ * @param raw         Original vector; unchanged unless used as the output.
+ * @param normalized  Buffer receiving the normalized vector.
+ * @param dim         Number of vector components.
+ */
+void normalize_movie_simd(const float* raw, float* normalized, uint32_t dim);
+
+/**
  * Sorts candidate results in place by descending score and ascending movie ID
  * for exactly equal scores. Scores must be finite.
  *

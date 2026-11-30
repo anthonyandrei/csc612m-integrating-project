@@ -171,4 +171,16 @@ float dot_product_simd_ymm(const float* a, const float* b, uint32_t dim) {
     }
     return sum;
 }
+
+/**
+ * Emulated fallback for non-x86_64 platforms (e.g. ARM64 development hosts).
+ * On x86-64 Windows / Linux, this is overridden by src/normalize_simd_x64.asm.
+ */
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((weak))
+#endif
+void normalize_movie_simd(const float* raw, float* normalized, uint32_t dim) {
+    if (!raw || !normalized || dim == 0) return;
+    normalize_movie(raw, normalized, dim);
+}
 #endif
