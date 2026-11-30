@@ -118,7 +118,7 @@ The executable prints the movie count, dimension, query ID, K, one warmup, 30 me
 
 The public `sort_movie_results` function preserves full-sort ranking for later comparisons using the same scores. The search checks generate a small MVE1 corpus, run the executable, and compare scores against cosine similarity computed independently in double precision. The absolute tolerance is `1e-5` for these three-dimensional inputs; it is not a proven error bound for arbitrary dimensions. The checks cover query exclusion, result IDs and titles, descending ranking, exact ties, invalid K and query IDs, invalid vectors and metadata, and large finite components. A failed check returns a nonzero exit status. Run them from the repository root with `make test-search` or the MSVC commands above.
 
-## Single-thread SIMD scoring & normalization (Issues #5 & #15)
+## Single-thread SIMD scoring & normalization
 
 The search engine includes single-thread 256-bit AVX2 SIMD kernels implemented in x64 NASM assembly without C intrinsics: a dot-product scorer (`src/dot_simd_x64.asm`) and an overflow-safe 3-pass vector normalizer (`src/normalize_simd_x64.asm`). In `simd` mode, both one-time candidate normalization and per-query normalization use `normalize_movie_simd`, while `scalar` mode preserves the scalar C baseline. Both paths preserve identical ranking order, query exclusion, and tie-breaking by ascending Wikipedia ID.
 
