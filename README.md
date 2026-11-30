@@ -117,9 +117,9 @@ The executable prints the movie count, dimension, query ID, K, one warmup, 30 me
 
 The public `sort_movie_results` function preserves full-sort ranking for later comparisons using the same scores. The search checks generate a small MVE1 corpus, run the executable, and compare scores against cosine similarity computed independently in double precision. The absolute tolerance is `1e-5` for these three-dimensional inputs; it is not a proven error bound for arbitrary dimensions. The checks cover query exclusion, result IDs and titles, descending ranking, exact ties, invalid K and query IDs, invalid vectors and metadata, and large finite components. A failed check returns a nonzero exit status. Run them from the repository root with `make test-search` or the MSVC commands above.
 
-## Single-thread SIMD scoring (Issue #5)
+## Single-thread SIMD scoring & normalization (Issues #5 & #15)
 
-The search engine includes a single-thread 256-bit AVX2 SIMD dot-product scorer implemented in x64 NASM assembly (`src/dot_simd_x64.asm`) without C intrinsics. It operates over the same C-normalized candidate vectors, preserving identical ranking order, query exclusion, and tie-breaking by ascending Wikipedia ID.
+The search engine includes single-thread 256-bit AVX2 SIMD kernels implemented in x64 NASM assembly without C intrinsics: a dot-product scorer (`src/dot_simd_x64.asm`) and an overflow-safe 3-pass vector normalizer (`src/normalize_simd_x64.asm`). In `simd` mode, both one-time candidate normalization and per-query normalization use `normalize_movie_simd`, while `scalar` mode preserves the scalar C baseline. Both paths preserve identical ranking order, query exclusion, and tie-breaking by ascending Wikipedia ID.
 
 ### Features & Verification
 
@@ -134,9 +134,10 @@ In a Visual Studio Developer Command Prompt:
 
 ```cmd
 nasm -f win64 src\dot_simd_x64.asm -o src\dot_simd_x64.obj
+nasm -f win64 src\normalize_simd_x64.asm -o src\normalize_simd_x64.obj
 cl /std:c11 /W4 /O2 /Iinclude src\simd_support.c tests\test_simd_support.c /Fe:tests\test_simd_support.exe
-cl /std:c11 /W4 /O2 /Iinclude src\movie_loader.c src\movie_search.c src\simd_support.c src\dot_simd_x64.obj tests\test_simd.c /Fe:tests\test_simd.exe
-cl /std:c11 /W4 /O2 /Iinclude src\movie_loader.c src\movie_search.c src\simd_support.c src\dot_simd_x64.obj src\main.c /Fe:tests\movie_search.exe
+cl /std:c11 /W4 /O2 /Iinclude src\movie_loader.c src\movie_search.c src\simd_support.c src\dot_simd_x64.obj src\normalize_simd_x64.obj tests\test_simd.c /Fe:tests\test_simd.exe
+cl /std:c11 /W4 /O2 /Iinclude src\movie_loader.c src\movie_search.c src\simd_support.c src\dot_simd_x64.obj src\normalize_simd_x64.obj src\main.c /Fe:tests\movie_search.exe
 
 tests\test_simd_support.exe
 tests\test_simd.exe
@@ -188,7 +189,7 @@ Query timing includes scalar scoring, partitioning, per-partition heap selection
 
 ### Make build notes
 
-- `make` builds `tests/movie_search` (`tests/movie_search.exe` on Windows). On x86-64 hosts it links the NASM object `src/dot_simd_x64.o` (`.obj` on Windows), so `nasm` must be on `PATH`; other hosts use the C fallback in `src/movie_search.c`.
+- `make` builds `tests/movie_search` (`tests/movie_search.exe` on Windows). On x86-64 hosts it links the NASM objects `src/dot_simd_x64.o` and `src/normalize_simd_x64.o` (`.obj` on Windows), so `nasm` must be on `PATH`; other hosts use the C fallbacks in `src/movie_search.c`.
 - The scalar-only flags depend on the compiler: `-fno-vectorize -fno-slp-vectorize` for clang and `-fno-tree-vectorize -fno-tree-slp-vectorize` for gcc. Override with `SCALAR_FLAGS=...`.
 - With MSVC-target clang (the Visual Studio one), `-lm` is omitted automatically because the math functions are part of the CRT. Override with `LDFLAGS=...`.
 - Use the clang build for benchmark timings, as described in the scalar baseline section.

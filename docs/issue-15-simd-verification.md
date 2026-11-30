@@ -82,16 +82,4 @@ tests\test_search.exe
 - `nasm -f win64 src/normalize_simd_x64.asm` — **PASS** (0 errors, 0 warnings)
 - `nasm -f elf64 src/normalize_simd_x64.asm` — **PASS** (0 errors, 0 warnings)
 - `nasm -f macho64 src/normalize_simd_x64.asm` — **PASS** (0 errors, 0 warnings)
-- `make test` (`test_loader`, `test_search`, `test_simd_support`, `test_simd`, `test_partition`) — **PASS** (all assertions passed with `-Wall -Wextra -pedantic -std=c11`)
-
-Sample runnable output (`./tests/movie_search data/sample_movies.bin 30007 5 both`):
-
-```text
-movies=16 dimension=384 query=30007 K=5 runs=30 warmups=1
-candidate_normalization_ms=0.008000 query_median_ms=0.003000 scalar_normalization_ms=0.009000 simd_normalization_ms=0.008000 scalar_median_ms=0.003000 simd_median_ms=0.003000 speedup=1.00x
-result	23270459	Inception	0.417729497
-result	2466773	The Godfather	0.353045642
-result	4273140	Avatar	0.341090858
-result	1009041	Fight Club	0.326255739
-result	30625	The Shawshank Redemption	0.315926492
-```
+- `make test` (`test_loader`, `test_search`, `test_simd_support`, `test_simd`, `test_partition`) — **PASS** (all assertions passed with `-Wall -Wextra -pedantic -std=c11`; ARM64 host exercises the C fallback, so no ARM64 timings are reported here)
