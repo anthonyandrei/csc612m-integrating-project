@@ -104,7 +104,7 @@ static size_t reference(const Fixture* f, uint32_t query, size_t k, MovieResult*
     float* qn = (float*)malloc(dim * sizeof(float));
     size_t got = 0;
     if (cand && work && qn) {
-        normalize_movie(c->vectors + (size_t)query * dim, qn, dim);
+        normalize_movie_simd(c->vectors + (size_t)query * dim, qn, dim);
         for (uint32_t i = 0; i < c->num_movies; i++) {
             if (i == query)
                 continue;

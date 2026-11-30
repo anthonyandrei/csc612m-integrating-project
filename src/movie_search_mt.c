@@ -46,7 +46,7 @@ MtStatus search_multicore(const MovieCorpus* corpus, uint32_t query,
     const size_t count = (size_t)corpus->num_movies - 1; /* query excluded */
     const float* raw_query = corpus->vectors + (size_t)query * dim;
 
-    /* normalize_movie requires finite components and nonzero magnitude. */
+    /* Normalization requires finite components and nonzero magnitude. */
     double norm2 = 0.0;
     for (uint32_t d = 0; d < dim; d++) {
         if (is_nonfinite(raw_query[d]))
@@ -88,7 +88,7 @@ MtStatus search_multicore(const MovieCorpus* corpus, uint32_t query,
         goto done;
     }
 
-    normalize_movie(raw_query, qn, dim);
+    normalize_movie_simd(raw_query, qn, dim);
 
     int actual_threads = 1;
     #pragma omp parallel num_threads(num_threads)
