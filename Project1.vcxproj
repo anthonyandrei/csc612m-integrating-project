@@ -144,6 +144,12 @@
       <Outputs>$(IntDir)dot_simd_x64.obj</Outputs>
       <LinkObjects>true</LinkObjects>
     </CustomBuild>
+    <CustomBuild Include="src\normalize_simd_x64.asm">
+      <ExcludedFromBuild Condition="'$(Platform)'!='x64'">true</ExcludedFromBuild>
+      <Command>nasm -f win64 "%(FullPath)" -o "$(IntDir)normalize_simd_x64.obj"</Command>
+      <Outputs>$(IntDir)normalize_simd_x64.obj</Outputs>
+      <LinkObjects>true</LinkObjects>
+    </CustomBuild>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="include\movie_contract.h" />

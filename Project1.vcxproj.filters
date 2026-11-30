@@ -32,6 +32,9 @@
     <CustomBuild Include="src\dot_simd_x64.asm">
       <Filter>Source Files</Filter>
     </CustomBuild>
+    <CustomBuild Include="src\normalize_simd_x64.asm">
+      <Filter>Source Files</Filter>
+    </CustomBuild>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="include\movie_contract.h">

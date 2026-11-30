@@ -62,11 +62,11 @@ else
     OBJ_EXT = o
 endif
 
-# Link the NASM dot-product scorer on x86-64 hosts; other hosts use the C fallback in movie_search.c.
+# Link the NASM SIMD kernels on x86-64 hosts; other hosts use the C fallbacks in movie_search.c.
 ifeq ($(OS),Windows_NT)
-    ASM_OBJ = src/dot_simd_x64.$(OBJ_EXT)
+    ASM_OBJ = src/dot_simd_x64.$(OBJ_EXT) src/normalize_simd_x64.$(OBJ_EXT)
 else ifneq ($(filter x86_64 amd64,$(shell uname -m)),)
-    ASM_OBJ = src/dot_simd_x64.$(OBJ_EXT)
+    ASM_OBJ = src/dot_simd_x64.$(OBJ_EXT) src/normalize_simd_x64.$(OBJ_EXT)
 endif
 
 .PHONY: all sample-data test test-loader test-search test-simd-support test-simd test-partition profile-plots \
@@ -102,6 +102,9 @@ test-partition: $(PARTITION_TEST_BIN)
 
 src/dot_simd_x64.$(OBJ_EXT): src/dot_simd_x64.asm
 	$(ASM) -f $(ASM_FORMAT) src/dot_simd_x64.asm -o $@
+
+src/normalize_simd_x64.$(OBJ_EXT): src/normalize_simd_x64.asm
+	$(ASM) -f $(ASM_FORMAT) src/normalize_simd_x64.asm -o $@
 
 $(SEARCH_BIN): $(SRC) src/movie_search.c src/simd_support.c src/main.c $(ASM_OBJ) $(HEADERS)
 	$(CC) $(CFLAGS) $(SCALAR_FLAGS) $(SRC) src/movie_search.c src/simd_support.c src/main.c $(ASM_OBJ) -o $(SEARCH_BIN) $(LDFLAGS)
