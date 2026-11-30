@@ -80,7 +80,7 @@ else ifneq ($(filter x86_64 amd64,$(shell uname -m)),)
 endif
 
 .PHONY: all sample-data test test-loader test-search test-simd-support test-simd test-partition test-search-mt multicore-demo \
-        profile-plots prepare-full verify-full full-demo clean help
+        profile-plots prepare-full verify-full full-demo generate-synthetic run-synthetic test-synthetic clean help
 
 all: $(SEARCH_BIN)
 
@@ -174,6 +174,16 @@ full-demo: prepare-full verify-full
 
 # End of Full-Corpus Additions
 
+# Synthetic Workload Benchmarks (Issue #17 — separate from real-movie runs)
+generate-synthetic:
+	$(PYTHON) scripts/generate_synthetic_workloads.py
+
+run-synthetic: $(SEARCH_BIN)
+	$(PYTHON) scripts/run_synthetic_benchmarks.py --binary $(SEARCH_BIN)
+
+test-synthetic: $(SEARCH_BIN)
+	$(PYTHON) scripts/test_synthetic_workloads.py --binary $(SEARCH_BIN)
+
 clean:
 	rm -f $(TEST_BIN) $(SEARCH_BIN) $(SEARCH_TEST_BIN) $(SIMD_TEST_BIN) $(SIMD_SUPPORT_BIN) $(PARTITION_TEST_BIN) $(MT_TEST_BIN) $(VERIFY_BIN) $(TEST_BIN).exe $(SEARCH_BIN).exe $(SEARCH_TEST_BIN).exe $(SIMD_TEST_BIN).exe $(SIMD_SUPPORT_BIN).exe $(PARTITION_TEST_BIN).exe $(MT_TEST_BIN).exe $(VERIFY_BIN).exe *.o src/*.o src/*.obj tests/*.o data/temp_test_*.bin
 
@@ -191,4 +201,7 @@ help:
 	@echo "  make prepare-full   - Run full-corpus preparation pipeline"
 	@echo "  make verify-full    - Validate full_movies.bin against manifest"
 	@echo "  make full-demo      - prepare-full + verify-full (Week 10 demo)"
+	@echo "  make generate-synthetic - Generate reproducible synthetic MVE1 datasets (Issue #17)"
+	@echo "  make run-synthetic      - Run synthetic benchmark sweeps (separate from real-movie runs)"
+	@echo "  make test-synthetic     - Verify synthetic determinism, reuse, sweeps, and dim=385 remainder"
 	@echo "  make clean          - Remove compiled binaries and test artifacts"
