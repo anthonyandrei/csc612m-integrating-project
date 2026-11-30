@@ -3,16 +3,12 @@
 Verification suite for Issue #17: Generate and run reproducible synthetic workloads.
 
 Checks:
-  1. Fixed-seed determinism: generating the same (candidates, dim, seed) twice
-     produces byte-for-byte identical MVE1 files.
-  2. Dataset reuse: running sweeps that vary only K or workers reuses the exact
-     same binary file without regenerating it.
-  3. Sweep plan accuracy: reference config is (40,000, 384, K=10, workers=4);
-     one setting varies at a time across the agreed values; worker sweep runs
-     strictly for the multicore mode.
+  1. Fixed-seed determinism, SHA-256 verified cache reuse, and tampering detection
+     (modifying vector bytes without changing file size triggers regeneration).
+  2. Single source of truth for sweep datasets and sweep plan structure.
+  3. Accurate parsing of `threads_used` when OpenMP caps thread count below requested workers.
   4. End-to-end execution through movie_search on existing modes (scalar, simd,
-     and partitioned as a multicore-style worker-sweep dry run), including the
-     dim=385 AVX2 remainder case.
+     and partitioned as a worker-sweep dry run), including the dim=385 AVX2 remainder case.
 """
 
 import argparse
@@ -25,25 +21,27 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 from generate_synthetic_workloads import (
+    CANDIDATE_SWEEP,
     DEFAULT_SEED,
+    DIM_SWEEP,
+    K_SWEEP,
     REF_CANDIDATES,
     REF_DIM,
     REF_K,
     REF_WORKERS,
+    WORKER_SWEEP,
     ensure_dataset,
+    get_sweep_datasets,
 )
 from run_synthetic_benchmarks import (
-    CANDIDATE_SWEEP,
-    DIM_SWEEP,
-    K_SWEEP,
-    WORKER_SWEEP,
     build_sweep_plan,
     detect_search_binary,
+    parse_search_output,
     run_sweeps,
 )
 
 
-def test_determinism_and_reuse() -> None:
+def test_determinism_reuse_and_tamper_detection() -> None:
     with tempfile.TemporaryDirectory(prefix="synth_det_") as tmp:
         dir_a = os.path.join(tmp, "a")
         dir_b = os.path.join(tmp, "b")
@@ -60,15 +58,26 @@ def test_determinism_and_reuse() -> None:
         info_a2, reused_a2 = ensure_dataset(dir_a, candidates=200, dim=385, base_seed=DEFAULT_SEED)
         mtime_after = os.path.getmtime(info_a["path"])
 
-        assert reused_a2 is True, "Second call for same config must reuse existing file"
+        assert reused_a2 is True, "Second call for unmodified file must reuse existing file"
         assert info_a2["sha256"] == info_a["sha256"]
         assert mtime_before == mtime_after, "Reused dataset must not be rewritten"
 
-    print("  [PASS] test_determinism_and_reuse (fixed seed byte-identical, reuse verified)")
+        # Tamper with vector bytes WITHOUT changing file size; SHA-256 check must regenerate.
+        with open(info_a["path"], "r+b") as f:
+            f.seek(-4, os.SEEK_END)
+            orig_bytes = f.read(4)
+            f.seek(-4, os.SEEK_END)
+            f.write(bytes([b ^ 0xFF for b in orig_bytes]))
+
+        info_a3, reused_a3 = ensure_dataset(dir_a, candidates=200, dim=385, base_seed=DEFAULT_SEED)
+        assert reused_a3 is False, "Modified bytes (same file size) must NOT be reused"
+        assert info_a3["sha256"] == info_a["sha256"], "Regenerated file must restore exact original SHA-256"
+
+    print("  [PASS] test_determinism_reuse_and_tamper_detection (byte-identical, SHA-256 cache check verified)")
 
 
-def test_sweep_plan_structure() -> None:
-    plan = build_sweep_plan(modes=["scalar", "simd"], multicore_mode="openmp")
+def test_sweep_plan_and_shared_datasets() -> None:
+    plan = build_sweep_plan(modes=["scalar", "simd"], multicore_mode="multicore")
 
     assert (REF_CANDIDATES, REF_DIM, REF_K, REF_WORKERS) == (40000, 384, 10, 4)
     assert CANDIDATE_SWEEP == [1000, 10000, 40000]
@@ -76,39 +85,51 @@ def test_sweep_plan_structure() -> None:
     assert K_SWEEP == [1, 10, 100]
     assert WORKER_SWEEP == [1, 2, 4, 8]
 
-    by_mode = {"scalar": [], "simd": [], "openmp": []}
+    # Generator dataset list and runner plan dataset pairs must stay strictly in sync.
+    gen_pairs = set(get_sweep_datasets())
+    plan_pairs = {(e["candidates"], e["dim"]) for e in plan}
+    assert gen_pairs == plan_pairs, f"Generator/runner dataset mismatch: {gen_pairs} != {plan_pairs}"
+
+    by_mode = {"scalar": [], "simd": [], "multicore": []}
     for entry in plan:
         by_mode[entry["mode"]].append(entry)
 
-    # Non-multicore modes: 7 unique points each
-    # (c=1k,10k,40k at d=384,K=10) + (d=128,385 at c=40k,K=10) + (K=1,100 at c=40k,d=384)
     for m in ("scalar", "simd"):
         assert len(by_mode[m]) == 7, f"Expected 7 points for {m}, got {len(by_mode[m])}"
         for e in by_mode[m]:
             assert "workers" not in e["sweeps"], f"Worker sweep must not run for {m}"
             assert e["workers"] == 1
 
-    # Multicore mode: 7 + 3 extra worker counts (1, 2, 8; w=4 is already the reference point) = 10
-    assert len(by_mode["openmp"]) == 10, f"Expected 10 points for openmp, got {len(by_mode['openmp'])}"
-    mc_workers = sorted({e["workers"] for e in by_mode["openmp"] if "workers" in e["sweeps"]})
+    assert len(by_mode["multicore"]) == 10, f"Expected 10 points for multicore, got {len(by_mode['multicore'])}"
+    mc_workers = sorted({e["workers"] for e in by_mode["multicore"] if "workers" in e["sweeps"]})
     assert mc_workers == [1, 2, 4, 8], f"Unexpected worker sweep values: {mc_workers}"
 
-    # Verify reference point (40000, 384, 10, 4) belongs to all 4 sweeps in multicore mode
     ref_entries = [
-        e for e in by_mode["openmp"]
+        e for e in by_mode["multicore"]
         if (e["candidates"], e["dim"], e["k"], e["workers"]) == (40000, 384, 10, 4)
     ]
     assert len(ref_entries) == 1
     assert set(ref_entries[0]["sweeps"]) == {"candidates", "dimension", "k", "workers"}
 
-    print("  [PASS] test_sweep_plan_structure (4 sweeps, reference 40000/384/K=10/w=4, workers multicore-only)")
+    print("  [PASS] test_sweep_plan_and_shared_datasets (shared single source of truth, 4 sweeps verified)")
+
+
+def test_parse_threads_used() -> None:
+    sample_stdout = (
+        "movies=1001 dimension=384 query=1 K=2 runs=30 warmups=1\n"
+        "candidate_normalization_ms=1.250000 query_median_ms=0.500000 threads_used=2 verify=ok\n"
+        "result\t42\tSynthetic Candidate 41\t0.25\n"
+        "result\t17\tSynthetic Candidate 16\t0.20\n"
+    )
+    parsed = parse_search_output(sample_stdout, expected_movies=1001, expected_dim=384, expected_k=2)
+    assert parsed["threads_used"] == 2, f"Expected threads_used=2, got {parsed['threads_used']}"
+    print("  [PASS] test_parse_threads_used (captures actual OpenMP threads_used)")
 
 
 def test_end_to_end_runner(binary: str) -> None:
     """
     Exercise the runner end-to-end on existing modes (scalar, simd, and partitioned
     for the worker sweep) including the 385-value AVX2 remainder dimension.
-    Uses compact candidate counts for fast CI verification while testing all 4 sweeps.
     """
     with tempfile.TemporaryDirectory(prefix="synth_e2e_") as tmp:
         data_dir = os.path.join(tmp, "synthetic_data")
@@ -131,17 +152,14 @@ def test_end_to_end_runner(binary: str) -> None:
             ref_workers=4,
         )
 
-        # Verify 385 remainder dimension ran and produced matching top-1 IDs across all modes
         rem_rows = [r for r in rows if r["dim"] == 385]
         assert len(rem_rows) == 3, f"Expected 3 modes for dim=385, got {len(rem_rows)}"
         top1_ids = {r["top_result_id"] for r in rem_rows}
         assert len(top1_ids) == 1, f"Top-1 mismatch across modes at dim=385: {rem_rows}"
 
-        # Verify K and worker sweeps reused the exact same (250, 384) file
         ref_files = {r["dataset_file"] for r in rows if r["candidates"] == 250 and r["dim"] == 384}
         assert len(ref_files) == 1, f"Expected single reused dataset file, got {ref_files}"
 
-        # Verify reports were written separately
         assert os.path.isfile(os.path.join(report_dir, "synthetic_results.csv"))
         assert os.path.isfile(os.path.join(report_dir, "synthetic_results.json"))
 
@@ -156,8 +174,9 @@ def main() -> int:
     print("=========================================================")
     print(" Synthetic Workload Verification Suite (Issue #17)")
     print("=========================================================")
-    test_determinism_and_reuse()
-    test_sweep_plan_structure()
+    test_determinism_reuse_and_tamper_detection()
+    test_sweep_plan_and_shared_datasets()
+    test_parse_threads_used()
     test_end_to_end_runner(args.binary)
     print("\n=========================================================")
     print(" ALL SYNTHETIC WORKLOAD TESTS PASSED.")

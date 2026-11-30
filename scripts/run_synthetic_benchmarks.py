@@ -8,9 +8,10 @@ Reference configuration (change one setting at a time):
   - K               : 10      (sweep: 1, 10, 100)
   - OpenMP workers  : 4       (sweep: 1, 2, 4, 8 — multicore mode only)
 
-Reuses the exact same generated MVE1 binary file when only K or worker count
-changes, validates every run's output and exit status, and writes separate
-synthetic reports to data/reports/synthetic/.
+Reuses the exact same verified MVE1 binary file when only K or worker count
+changes, validates every run's output and exit status, records actual
+`threads_used` reported by the executable alongside `requested_workers`, and
+writes separate synthetic reports to data/reports/synthetic/.
 """
 
 import argparse
@@ -28,22 +29,22 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 from generate_synthetic_workloads import (
+    CANDIDATE_SWEEP,
     DEFAULT_OUTPUT_DIR as DEFAULT_DATA_DIR,
     DEFAULT_SEED,
+    DIM_SWEEP,
+    K_SWEEP,
     QUERY_WIKI_ID,
     REF_CANDIDATES,
     REF_DIM,
     REF_K,
     REF_WORKERS,
+    WORKER_SWEEP,
     ensure_dataset,
+    get_sweep_datasets,
 )
 
 DEFAULT_REPORT_DIR = os.path.join("data", "reports", "synthetic")
-
-CANDIDATE_SWEEP = [1000, 10000, 40000]
-DIM_SWEEP = [128, 384, 385]
-K_SWEEP = [1, 10, 100]
-WORKER_SWEEP = [1, 2, 4, 8]
 
 HEADER_RE = re.compile(
     r"^movies=(\d+)\s+dimension=(\d+)\s+query=(\d+)\s+K=(\d+)\s+runs=(\d+)\s+warmups=(\d+)$"
@@ -68,8 +69,8 @@ def detect_search_binary() -> str:
     ]
     for path in candidates:
         if os.path.isfile(path):
-            return path
-    return candidates[-1]
+            return os.path.abspath(path)
+    return os.path.abspath(candidates[-1])
 
 
 def build_sweep_plan(
@@ -174,6 +175,10 @@ def parse_search_output(stdout_text: str, expected_movies: int, expected_dim: in
         if required not in metrics or not isinstance(metrics[required], float) or not math.isfinite(metrics[required]):
             raise ValueError(f"Missing or non-finite metric {required} in line: {lines[1]!r}")
 
+    threads_used = None
+    if "threads_used" in metrics and isinstance(metrics["threads_used"], float):
+        threads_used = int(metrics["threads_used"])
+
     result_lines = lines[2:]
     if len(result_lines) != expected_k:
         raise ValueError(f"Expected {expected_k} result lines, got {len(result_lines)}")
@@ -210,6 +215,7 @@ def parse_search_output(stdout_text: str, expected_movies: int, expected_dim: in
         "warmups": warmups,
         "candidate_normalization_ms": metrics["candidate_normalization_ms"],
         "query_median_ms": metrics["query_median_ms"],
+        "threads_used": threads_used,
         "extra_metrics": metrics,
         "top_result": results[0] if results else None,
         "result_ids": [r["id"] for r in results],
@@ -218,9 +224,11 @@ def parse_search_output(stdout_text: str, expected_movies: int, expected_dim: in
 
 def run_single_benchmark(binary: str, dataset_path: str, entry: dict) -> dict:
     """Invoke the search binary for one sweep entry and validate its output."""
+    resolved_binary = os.path.abspath(binary)
+    resolved_dataset = os.path.abspath(dataset_path)
     cmd = [
-        binary,
-        dataset_path,
+        resolved_binary,
+        resolved_dataset,
         str(QUERY_WIKI_ID),
         str(entry["k"]),
         entry["mode"],
@@ -266,9 +274,10 @@ def run_sweeps(
     ref_k: int = REF_K,
     ref_workers: int = REF_WORKERS,
 ) -> list[dict]:
-    if not os.path.isfile(binary):
+    resolved_binary = os.path.abspath(binary)
+    if not os.path.isfile(resolved_binary):
         raise FileNotFoundError(
-            f"Search binary not found at {binary!r}. Build it first (e.g. `make` or MSBuild Release|x64)."
+            f"Search binary not found at {resolved_binary!r}. Build it first (e.g. `make` or MSBuild Release|x64)."
         )
 
     plan = build_sweep_plan(
@@ -284,9 +293,14 @@ def run_sweeps(
         ref_workers=ref_workers,
     )
 
-    # Ensure unique (candidates, dim) datasets exist once and reuse them across K/worker runs.
+    # Derive unique (candidates, dim) datasets from the shared single source of truth.
     dataset_cache: dict[tuple[int, int], dict] = {}
-    unique_pairs = sorted({(e["candidates"], e["dim"]) for e in plan})
+    unique_pairs = get_sweep_datasets(
+        candidate_values=candidate_values,
+        dim_values=dim_values,
+        ref_candidates=ref_candidates,
+        ref_dim=ref_dim,
+    )
     print(f"Preparing {len(unique_pairs)} unique synthetic dataset(s) (seed={seed})...")
     for candidates, dim in unique_pairs:
         info, reused = ensure_dataset(data_dir, candidates, dim, base_seed=seed, force=force_regen)
@@ -294,17 +308,25 @@ def run_sweeps(
         tag = "REUSED" if reused else "GENERATED"
         print(f"  [{tag:9s}] c={candidates:<5d} dim={dim:<3d} sha256={info['sha256'][:12]} -> {info['path']}")
 
-    print(f"\nRunning {len(plan)} synthetic benchmark configuration(s) via {binary}...")
+    print(f"\nRunning {len(plan)} synthetic benchmark configuration(s) via {resolved_binary}...")
     rows = []
     scalar_times: dict[tuple[int, int, int], float] = {}
 
     for idx, entry in enumerate(plan, start=1):
         ds = dataset_cache[(entry["candidates"], entry["dim"])]
-        run_out = run_single_benchmark(binary, ds["path"], entry)
+        run_out = run_single_benchmark(resolved_binary, ds["path"], entry)
         parsed = run_out["parsed"]
 
         if entry["mode"] == "scalar":
             scalar_times[(entry["candidates"], entry["dim"], entry["k"])] = parsed["query_median_ms"]
+
+        requested_workers = entry["workers"]
+        if parsed["threads_used"] is not None:
+            threads_used = parsed["threads_used"]
+        elif not entry["is_multicore"]:
+            threads_used = 1
+        else:
+            threads_used = ""
 
         row = {
             "sweeps": ",".join(entry["sweeps"]),
@@ -313,7 +335,8 @@ def run_sweeps(
             "num_movies": entry["candidates"] + 1,
             "dim": entry["dim"],
             "k": entry["k"],
-            "workers": entry["workers"],
+            "requested_workers": requested_workers,
+            "threads_used": threads_used,
             "seed": seed,
             "dataset_file": ds["path"],
             "dataset_sha256": ds["sha256"],
@@ -325,9 +348,16 @@ def run_sweeps(
             "command": run_out["command"],
         }
         rows.append(row)
+        threads_display = threads_used if threads_used != "" else "n/a"
+        cap_note = (
+            f" [CAPPED: requested {requested_workers}]"
+            if isinstance(threads_used, int) and threads_used != requested_workers
+            else ""
+        )
         print(
             f"  [{idx:2d}/{len(plan):2d}] mode={entry['mode']:<11s} "
-            f"c={entry['candidates']:<5d} dim={entry['dim']:<3d} K={entry['k']:<3d} w={entry['workers']}  "
+            f"c={entry['candidates']:<5d} dim={entry['dim']:<3d} K={entry['k']:<3d} "
+            f"req_w={requested_workers} threads_used={threads_display}{cap_note}  "
             f"norm={parsed['candidate_normalization_ms']:.4f}ms  "
             f"query={parsed['query_median_ms']:.4f}ms  "
             f"top1={row['top_result_id']} ({row['top_result_score']:.6f})  "
@@ -351,7 +381,8 @@ def run_sweeps(
         "num_movies",
         "dim",
         "k",
-        "workers",
+        "requested_workers",
+        "threads_used",
         "seed",
         "dataset_file",
         "dataset_sha256",
@@ -368,7 +399,7 @@ def run_sweeps(
         writer.writerows(rows)
 
     summary = {
-        "binary": binary,
+        "binary": resolved_binary,
         "seed": seed,
         "reference_config": {
             "candidates": ref_candidates,
@@ -394,7 +425,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--binary",
         default=detect_search_binary(),
-        help="Path to movie_search / Project1.exe binary (auto-detected by default)",
+        help="Path to movie_search / Project1.exe binary (auto-detected and resolved to absolute path)",
     )
     parser.add_argument(
         "--modes",
@@ -405,7 +436,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--multicore-mode",
         default=None,
-        help="Optional multicore mode name (e.g. openmp or partitioned) for the worker sweep (1, 2, 4, 8)",
+        help="Optional multicore mode name (e.g. multicore or openmp) for the worker sweep (1, 2, 4, 8)",
     )
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED, help=f"Fixed RNG seed (default: {DEFAULT_SEED})")
     parser.add_argument("--data-dir", default=DEFAULT_DATA_DIR, help=f"Synthetic dataset directory (default: {DEFAULT_DATA_DIR})")

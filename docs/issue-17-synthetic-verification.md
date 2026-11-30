@@ -71,11 +71,12 @@ python scripts\run_synthetic_benchmarks.py --binary x64\Release\Project1.exe --m
 
 ---
 
-## Verification Output (Existing Modes on `main`, macOS ARM64)
+## Verification Notes
 
 - `make test-synthetic`: **PASS**
-  - `test_determinism_and_reuse`: byte-identical SHA-256 across independent generations; mtime unchanged on reuse.
-  - `test_sweep_plan_structure`: verified reference `(40000, 384, 10, 4)`, 7 points per non-multicore mode, 10 points for multicore mode, worker sweep strictly restricted to multicore mode.
+  - `test_determinism_reuse_and_tamper_detection`: byte-identical SHA-256 across independent generations, mtime unchanged on valid cache reuse, and automatic regeneration when vector bytes are modified without changing file size.
+  - `test_sweep_plan_and_shared_datasets`: verified shared single source of truth between generator and runner (`(40000, 384, 10, 4)` reference, 7 points per non-multicore mode, 10 points for multicore mode, worker sweep strictly restricted to multicore mode).
+  - `test_parse_threads_used`: verified parsing of actual `threads_used` when OpenMP caps thread count below `requested_workers`.
   - `test_end_to_end_runner`: verified `scalar`, `simd`, and `partitioned` (with worker sweep `1, 2, 4, 8`) including `dim = 385` remainder parity.
-- `make run-synthetic` (`scalar` and `simd`, full 1,000 / 10,000 / 40,000 & 128 / 384 / 385 & K=1 / 10 / 100 sweeps): **PASS** (14/14 configurations succeeded with identical top-1 IDs and scores across `scalar` and `simd`, including `dim = 385` -> `top1=30662`, `score=0.228948`).
-- Full CSV/JSON output saved to `data/reports/synthetic/synthetic_results.csv` and `data/reports/synthetic/synthetic_results.json`.
+- **No ARM64 fallback timings checked in**: `data/reports/synthetic/synthetic_results.{csv,json}` are generated locally on demand by `run_synthetic_benchmarks.py` so that macOS ARM64 C-fallback timings are never committed in place of Windows x64 MSVC AVX2/OpenMP benchmark results.
+- **Windows path handling**: `--binary` and dataset paths are resolved with `os.path.abspath()` before launching `subprocess.run`, so forward-slash relative paths like `x64/Release/Project1.exe` launch cleanly on Windows.

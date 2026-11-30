@@ -23,24 +23,44 @@ MIN_NORM = 1e-3  # Well above MOVIE_CONTRACT_MIN_NORM (1e-6f)
 DEFAULT_SEED = 6122026
 QUERY_WIKI_ID = 1
 DEFAULT_OUTPUT_DIR = os.path.join("data", "synthetic")
+MANIFEST_FILENAME = "synthetic_manifest.json"
 
-# Reference configuration (Issue #17 AC 2)
+# Single source of truth for the reference configuration and agreed sweeps (Issue #17 AC 2 & 3).
+# Imported by scripts/run_synthetic_benchmarks.py so generator and runner stay in sync.
 REF_CANDIDATES = 40000
 REF_DIM = 384
 REF_K = 10
 REF_WORKERS = 4
 
-# Unique (candidates, dim) datasets required for all four one-at-a-time sweeps:
-#   - Candidate count: 1,000, 10,000, 40,000 (at dim=384)
-#   - Vector length:   128, 384, 385         (at candidates=40,000)
-#   - K sweep (1, 10, 100) and OpenMP workers sweep (1, 2, 4, 8) reuse (40,000, 384).
-SWEEP_DATASETS = [
-    (1000, 384),
-    (10000, 384),
-    (40000, 384),
-    (40000, 128),
-    (40000, 385),
-]
+CANDIDATE_SWEEP = [1000, 10000, 40000]
+DIM_SWEEP = [128, 384, 385]
+K_SWEEP = [1, 10, 100]
+WORKER_SWEEP = [1, 2, 4, 8]
+
+
+def get_sweep_datasets(
+    candidate_values: list[int] | None = None,
+    dim_values: list[int] | None = None,
+    ref_candidates: int = REF_CANDIDATES,
+    ref_dim: int = REF_DIM,
+) -> list[tuple[int, int]]:
+    """
+    Derive the unique (candidates, dim) datasets needed for all four sweeps.
+    K and OpenMP worker sweeps reuse the (ref_candidates, ref_dim) dataset.
+    """
+    c_vals = candidate_values if candidate_values is not None else CANDIDATE_SWEEP
+    d_vals = dim_values if dim_values is not None else DIM_SWEEP
+
+    datasets: list[tuple[int, int]] = []
+    for c in c_vals:
+        pair = (c, ref_dim)
+        if pair not in datasets:
+            datasets.append(pair)
+    for d in d_vals:
+        pair = (ref_candidates, d)
+        if pair not in datasets:
+            datasets.append(pair)
+    return datasets
 
 
 def dataset_filename(candidates: int, dim: int, seed: int) -> str:
@@ -64,6 +84,70 @@ def sha256_file(filepath: str) -> str:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def _load_manifest(output_dir: str) -> dict:
+    manifest_path = os.path.join(output_dir, MANIFEST_FILENAME)
+    if not os.path.isfile(manifest_path):
+        return {}
+    try:
+        with open(manifest_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _save_manifest_entry(output_dir: str, info: dict) -> None:
+    os.makedirs(output_dir, exist_ok=True)
+    manifest = _load_manifest(output_dir)
+    existing = manifest.get("datasets", [])
+    if not isinstance(existing, list):
+        existing = []
+
+    filename = os.path.basename(info["path"])
+    updated = [
+        rec for rec in existing
+        if not (
+            isinstance(rec, dict)
+            and os.path.basename(rec.get("path", "")) == filename
+        )
+    ]
+    entry = dict(info)
+    entry.pop("reused", None)
+    updated.append(entry)
+    updated.sort(key=lambda r: (r.get("candidates", 0), r.get("dim", 0), r.get("base_seed", 0)))
+
+    manifest_out = {
+        "contract": "MVE1",
+        "base_seed": info["base_seed"],
+        "query_id": QUERY_WIKI_ID,
+        "reference_config": {
+            "candidates": REF_CANDIDATES,
+            "dim": REF_DIM,
+            "k": REF_K,
+            "workers": REF_WORKERS,
+        },
+        "datasets": updated,
+    }
+    manifest_path = os.path.join(output_dir, MANIFEST_FILENAME)
+    with open(manifest_path, "w", encoding="utf-8") as f:
+        json.dump(manifest_out, f, indent=2)
+
+
+def _lookup_recorded_sha256(output_dir: str, filename: str, candidates: int, dim: int, base_seed: int) -> str | None:
+    manifest = _load_manifest(output_dir)
+    for rec in manifest.get("datasets", []):
+        if (
+            isinstance(rec, dict)
+            and os.path.basename(rec.get("path", "")) == filename
+            and rec.get("candidates") == candidates
+            and rec.get("dim") == dim
+            and rec.get("base_seed") == base_seed
+            and isinstance(rec.get("sha256"), str)
+        ):
+            return rec["sha256"]
+    return None
 
 
 def generate_vectors(num_movies: int, dim: int, seed: int) -> np.ndarray:
@@ -133,29 +217,38 @@ def ensure_dataset(
 ) -> tuple[dict, bool]:
     """
     Return (metadata_dict, reused_flag) for the requested synthetic dataset.
-    Reuses an existing file if its size matches the MVE1 contract (unless force=True).
+
+    Reuses an existing file ONLY if both its byte size matches the MVE1 contract
+    AND its SHA-256 digest matches the recorded digest in synthetic_manifest.json.
+    If the file is missing, unrecorded, or modified on disk, it is regenerated.
     """
-    filepath = os.path.join(output_dir, dataset_filename(candidates, dim, base_seed))
+    filename = dataset_filename(candidates, dim, base_seed)
+    filepath = os.path.join(output_dir, filename)
     num_movies = candidates + 1
     exp_size = expected_file_size(num_movies, dim)
 
     if not force and os.path.isfile(filepath) and os.path.getsize(filepath) == exp_size:
-        return (
-            {
-                "path": filepath,
-                "candidates": candidates,
-                "num_movies": num_movies,
-                "dim": dim,
-                "query_id": QUERY_WIKI_ID,
-                "base_seed": base_seed,
-                "config_seed": derive_config_seed(base_seed, candidates, dim),
-                "size_bytes": exp_size,
-                "sha256": sha256_file(filepath),
-            },
-            True,
-        )
+        recorded_sha = _lookup_recorded_sha256(output_dir, filename, candidates, dim, base_seed)
+        if recorded_sha is not None:
+            actual_sha = sha256_file(filepath)
+            if actual_sha == recorded_sha:
+                return (
+                    {
+                        "path": filepath,
+                        "candidates": candidates,
+                        "num_movies": num_movies,
+                        "dim": dim,
+                        "query_id": QUERY_WIKI_ID,
+                        "base_seed": base_seed,
+                        "config_seed": derive_config_seed(base_seed, candidates, dim),
+                        "size_bytes": exp_size,
+                        "sha256": actual_sha,
+                    },
+                    True,
+                )
 
     info = write_mve1_synthetic(filepath, candidates, dim, base_seed)
+    _save_manifest_entry(output_dir, info)
     return info, False
 
 
@@ -166,7 +259,7 @@ def generate_all_sweep_datasets(
     datasets: list[tuple[int, int]] | None = None,
 ) -> dict:
     """Generate (or reuse) all synthetic datasets needed for the benchmark sweeps."""
-    target_datasets = datasets if datasets is not None else SWEEP_DATASETS
+    target_datasets = datasets if datasets is not None else get_sweep_datasets()
     os.makedirs(output_dir, exist_ok=True)
     records = []
     for candidates, dim in target_datasets:
@@ -180,22 +273,7 @@ def generate_all_sweep_datasets(
             f"dim={dim:<3d}  {size_mb:6.2f} MB  sha256={info['sha256'][:12]}  -> {info['path']}"
         )
 
-    manifest = {
-        "contract": "MVE1",
-        "base_seed": base_seed,
-        "query_id": QUERY_WIKI_ID,
-        "reference_config": {
-            "candidates": REF_CANDIDATES,
-            "dim": REF_DIM,
-            "k": REF_K,
-            "workers": REF_WORKERS,
-        },
-        "datasets": records,
-    }
-    manifest_path = os.path.join(output_dir, "synthetic_manifest.json")
-    with open(manifest_path, "w", encoding="utf-8") as f:
-        json.dump(manifest, f, indent=2)
-    return manifest
+    return _load_manifest(output_dir)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
