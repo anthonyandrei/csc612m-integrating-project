@@ -210,10 +210,11 @@ enum SearchMode {
  *         partitioned/multicore result mismatch.
  */
 int main(int argc, char** argv) {
-    uint64_t id, k;
+    uint64_t query_id;
+    uint64_t k;
     uint64_t partition_count = 4;
     uint64_t thread_count = 4;
-    int rc = 0;
+    int exit_status = 0;
     MovieCorpus* corpus = NULL;
     enum SearchMode mode = MODE_BOTH;
 
@@ -248,7 +249,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    if (!parse_positive(argv[2], &id) || !parse_positive(argv[3], &k)) {
+    if (!parse_positive(argv[2], &query_id) || !parse_positive(argv[3], &k)) {
         fprintf(stderr, "Usage: movie_search <corpus.bin> <query-id> <K> (positive integers)\n");
         return 1;
     }
@@ -259,7 +260,7 @@ int main(int argc, char** argv) {
     }
     uint32_t query = corpus->num_movies;
     for (uint32_t i = 0; i < corpus->num_movies; i++) {
-        if (corpus->wiki_ids[i] == id)
+        if (corpus->wiki_ids[i] == query_id)
             query = i;
     }
     /* The query itself cannot be a result, leaving at most N - 1 candidates. */
@@ -316,17 +317,8 @@ int main(int argc, char** argv) {
     }
     if (!alloc_ok) {
         fprintf(stderr, "Allocation failed\n");
-        free(matches);
-        free(parts);
-        free(topk);
-        free(scratch);
-        free(work);
-        free(expected);
-        free(normalized_vectors);
-        free(normalized_query);
-        free(results);
-        free_movie_corpus(corpus);
-        return 1;
+        exit_status = 1;
+        goto cleanup;
     }
     const MovieResult* shown = results;
 
@@ -400,16 +392,8 @@ int main(int argc, char** argv) {
             results_match = (topk[i].id == expected[i].id && topk[i].score == expected[i].score);
         if (!results_match) {
             fprintf(stderr, "Partitioned result differs from full-sort reference\n");
-            free(parts);
-            free(topk);
-            free(scratch);
-            free(work);
-            free(expected);
-            free(normalized_vectors);
-            free(normalized_query);
-            free(results);
-            free_movie_corpus(corpus);
-            return 1;
+            exit_status = 1;
+            goto cleanup;
         }
         shown = topk;
     }
@@ -429,7 +413,7 @@ int main(int argc, char** argv) {
             double run_end = get_time_ms();
             if (mt != MT_OK) {
                 fprintf(stderr, "Multicore search failed: %s\n", mt_status_to_string(mt));
-                rc = 1;
+                exit_status = 1;
                 goto cleanup;
             }
             if (run >= 0)
@@ -447,13 +431,13 @@ int main(int argc, char** argv) {
             ok = (matches[i].id == expected[i].id && matches[i].score == expected[i].score);
         if (!ok) {
             fprintf(stderr, "Multicore result differs from full-sort reference\n");
-            rc = 1;
+            exit_status = 1;
             goto cleanup;
         }
     }
 
     printf("movies=%u dimension=%u query=%" PRIu64 " K=%" PRIu64 " runs=%d warmups=1\n",
-           corpus->num_movies, corpus->vector_dim, id, k, RUNS);
+           corpus->num_movies, corpus->vector_dim, query_id, k, RUNS);
 
     if (mode == MODE_SCALAR) {
         printf("candidate_normalization_ms=%.6f query_median_ms=%.6f\n",
@@ -502,5 +486,5 @@ cleanup:
     free(normalized_query);
     free(results);
     free_movie_corpus(corpus);
-    return rc;
+    return exit_status;
 }
