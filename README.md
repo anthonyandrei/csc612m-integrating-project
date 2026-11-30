@@ -7,6 +7,7 @@ Integrating project for **CSC612M (Advanced Computer Architecture)**, 1st Term S
 - **Document**: [Link](docs/proposal-doc.pdf)
 - **Project Proposal Video**: [Link](https://drive.google.com/file/d/1ja09MC404rA_IRstCRpHqdqC-wjBU5wy/view?usp=sharing)
 - **Project Mid-Milestone Update**: [Link](https://drive.google.com/file/d/12p9rj7fIBnkOU6R-_yARsYb9zws33eut/view?usp=sharing)
+
 ---
 
 ## Movie-Vector Pipeline & Setup Instructions
@@ -101,7 +102,7 @@ The search accepts an MVE1 file, a Wikipedia movie ID, and K. K must be an integ
 On Windows x64 with a Visual Studio Developer Command Prompt (MSVC), build the release scalar baseline and checks:
 
 ```cmd
-cl /std:c11 /W4 /O2 /Qvec- /fp:precise /Iinclude src\movie_loader.c src\movie_search.c src\main.c /Fe:tests\movie_search.exe
+cl /std:c11 /W4 /O2 /Qvec- /fp:precise /openmp /Iinclude src\movie_loader.c src\movie_search.c src\movie_search_mt.c src\main.c /Fe:tests\movie_search.exe
 cl /std:c11 /W4 /O2 /Iinclude src\movie_loader.c tests\test_loader.c /Fe:tests\test_loader.exe
 cl /std:c11 /W4 /O2 /Iinclude tests\test_search.c /Fe:tests\test_search.exe
 tests\test_loader.exe
@@ -126,7 +127,7 @@ The search engine includes single-thread 256-bit AVX2 SIMD kernels implemented i
 - **Target Vector Diagnostics**: Verifies CPUID (Leaf 1 `AVX`/`OSXSAVE`, Leaf 7 `AVX2`) and operating-system 256-bit YMM state preservation via `XGETBV` (or `IsProcessorFeaturePresent` on Windows).
 - **Vector & Remainder Processing**: Unrolls 8 single-precision floats (256 bits) per AVX2 loop iteration, reduces across 256 bits horizontally (`vextractf128` + `vhaddps`), and handles arbitrary vector lengths and leftovers ($dim \pmod 8 \neq 0$) with a scalar tail loop.
 - **Numerical Reference**: Scores agree with an independent double-precision reference within $10^{-5}$ tolerance.
-- **Execution Modes**: The executable accepts an optional 4th argument: `scalar`, `simd`, `both` (default, side-by-side benchmark timing), or `partitioned` (see below).
+- **Execution Modes**: The executable accepts an optional 4th argument: `scalar`, `simd`, `both` (default, side-by-side benchmark timing), or `partitioned` or `multicore` (see below).
 
 ### Building and Running on Windows x64 (MSVC & NASM)
 
@@ -137,7 +138,7 @@ nasm -f win64 src\dot_simd_x64.asm -o src\dot_simd_x64.obj
 nasm -f win64 src\normalize_simd_x64.asm -o src\normalize_simd_x64.obj
 cl /std:c11 /W4 /O2 /Iinclude src\simd_support.c tests\test_simd_support.c /Fe:tests\test_simd_support.exe
 cl /std:c11 /W4 /O2 /Iinclude src\movie_loader.c src\movie_search.c src\simd_support.c src\dot_simd_x64.obj src\normalize_simd_x64.obj tests\test_simd.c /Fe:tests\test_simd.exe
-cl /std:c11 /W4 /O2 /Iinclude src\movie_loader.c src\movie_search.c src\simd_support.c src\dot_simd_x64.obj src\normalize_simd_x64.obj src\main.c /Fe:tests\movie_search.exe
+cl /std:c11 /W4 /O2 /openmp /arch:AVX2 /Iinclude src\movie_loader.c src\movie_search.c src\movie_search_mt.c src\simd_support.c src\dot_simd_x64.obj src\normalize_simd_x64.obj src\main.c /Fe:tests\movie_search.exe
 
 tests\test_simd_support.exe
 tests\test_simd.exe
@@ -200,6 +201,58 @@ On Windows with MSVC:
 cl /std:c11 /W4 /O2 /Iinclude src\movie_search.c tests\test_partition.c /Fe:tests\test_partition.exe
 tests\test_partition.exe
 ```
+
+## Multicore SIMD search
+
+The `multicore` mode splits one query's candidates across OpenMP workers. Each worker scores its range with the AVX2 assembly scorer (`dot_product_simd_ymm`) and keeps a local K-bounded heap. The heaps are then merged and the final K are sorted sequentially. Query normalization uses the existing C `normalize_movie`, and candidate vectors are normalized once beforehand exactly as in the other modes.
+
+### Behavior
+
+- **Worker count**: set by the caller, 1 through 4096 (default 4). It is the number of candidate ranges and the requested OpenMP team size. Every range is processed even if the runtime grants fewer threads, so results never depend on the team size; the timing line reports `threads_used`.
+- **Ranges**: contiguous, sizes differ by at most one. With more workers than candidates, the trailing ranges are empty.
+- **Ranking**: the shared comparator, descending float32 score then ascending Wikipedia ID for exact ties. The query is excluded. Each result carries the movie ID, title, and score.
+- **Invalid vectors**: a non-finite or zero-magnitude query, or a non-finite score from any candidate, makes the search fail with an error status instead of returning a ranking. The loader already rejects such vectors for real corpora.
+- **Timing**: query normalization, scoring, per-worker heap selection, thread coordination, and the sequential merge and sort are all inside the timed query (median of 30 runs after one warmup). Candidate normalization is reported separately, and loading, verification, and printing are outside the timer.
+- **Verification**: every `multicore` run re-checks its result against a full-sort reference on identical SIMD scores (untimed) and exits nonzero on a mismatch.
+
+### Running the demo
+
+```bash
+make
+./tests/movie_search data/sample_movies.bin 30007 5 multicore      # 4 workers (default)
+./tests/movie_search data/sample_movies.bin 30007 5 multicore 8    # 8 workers (1..4096)
+```
+
+A successful run prints `threads=<n> threads_used=<m> verify=ok` on the timing line, followed by the usual tab-separated result lines. Timings on the 16-movie sample only confirm that the path runs; use the full corpus (`data/full_movies.bin`) and compare worker counts for performance numbers.
+
+### Correctness checks
+
+`make test-search-mt` compares the multicore result against a full sort of identical scores, requiring exact ordered IDs and scores. It covers uneven and empty ranges (up to 64 workers on as few as 0 candidates), all-tied and heavily tied scores, K larger than the candidate count, NaN, Inf, and zero-norm vectors, and invalid arguments. Any failed check returns a nonzero exit status. `make test` includes it.
+
+`make multicore-demo` runs the example and the checks and saves their output:
+
+- `results/multicore_example.txt`
+- `results/multicore_correctness.txt`
+
+Override the inputs with `MT_CORPUS`, `MT_QUERY`, `MT_K`, and `MT_THREADS`, for example `make multicore-demo MT_THREADS=8`.
+
+### Building on Windows x64 (MSVC, NASM, OpenMP)
+
+In a Visual Studio Developer Command Prompt:
+
+```cmd
+nasm -f win64 src\dot_simd_x64.asm -o src\dot_simd_x64.obj
+cl /std:c11 /W4 /O2 /openmp /arch:AVX2 /Iinclude src\movie_loader.c src\movie_search.c src\movie_search_mt.c src\simd_support.c src\dot_simd_x64.obj src\main.c /Fe:tests\movie_search.exe
+cl /std:c11 /W4 /O2 /openmp /arch:AVX2 /Iinclude src\movie_search.c src\movie_search_mt.c src\simd_support.c src\dot_simd_x64.obj tests\test_search_mt.c /Fe:tests\test_search_mt.exe
+
+tests\test_search_mt.exe
+tests\movie_search.exe data\sample_movies.bin 30007 5 multicore 8
+```
+
+### Make build notes
+
+- `make` links `src/movie_search_mt.c` into `tests/movie_search` with `$(OMP_FLAGS)` (default `-fopenmp`). If your compiler needs a different spelling, override it, e.g. `make OMP_FLAGS=-fopenmp=libomp`. `make OMP_FLAGS=` builds a single-threaded version that still runs and verifies, but shows no speedup.
+- The assembly scorer runs on several threads at once, so it must keep no static state and must preserve XMM6-XMM15 as the Windows x64 ABI requires.
 
 ---
 

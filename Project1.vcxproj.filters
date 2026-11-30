@@ -24,6 +24,9 @@
     <ClCompile Include="src\movie_search.c">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="src\movie_search_mt.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="src\verify_corpus.c">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -44,6 +47,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="include\movie_search.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="include\movie_search_mt.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="include\simd_support.h">

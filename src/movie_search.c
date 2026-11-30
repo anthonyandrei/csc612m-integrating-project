@@ -111,19 +111,22 @@ static void heap_sift_down(MovieResult* heap, size_t size, size_t i) {
     }
 }
 
+void topk_heap_offer(MovieResult* heap, size_t* size, size_t cap, const MovieResult* r) {
+    if (*size < cap) {
+        heap[*size] = *r;
+        heap_sift_up(heap, *size);
+        (*size)++;
+    } else if (cap > 0 && movie_result_ranks_before(r, &heap[0])) {
+        heap[0] = *r;
+        heap_sift_down(heap, *size, 0);
+    }
+}
+
 /* Retains the best min(k, n) of c[0..n) in heap; returns the retained count. */
 static size_t heap_select(const MovieResult* c, size_t n, size_t k, MovieResult* heap) {
     size_t size = 0;
-    for (size_t i = 0; i < n; i++) {
-        if (size < k) {
-            heap[size] = c[i];
-            heap_sift_up(heap, size);
-            size++;
-        } else if (movie_result_ranks_before(&c[i], &heap[0])) {
-            heap[0] = c[i];
-            heap_sift_down(heap, size, 0);
-        }
-    }
+    for (size_t i = 0; i < n; i++)
+        topk_heap_offer(heap, &size, k, &c[i]);
     return size;
 }
 

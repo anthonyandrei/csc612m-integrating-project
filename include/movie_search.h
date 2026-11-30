@@ -90,6 +90,18 @@ size_t select_top_k_partitioned(const MovieResult* candidates, size_t count,
                                 size_t k, MovieResult* scratch, MovieResult* out);
 
 /**
+ * Offers one result to a K-bounded heap, the building block shared by the serial
+ * partitioned and the multicore selection. The heap root is the lowest-ranked
+ * retained result, so a new result only enters if it ranks before the root.
+ *
+ * @param heap  Room for cap results.
+ * @param size  In/out: number of results currently retained (starts at 0).
+ * @param cap   Heap capacity (K for the range). With cap == 0 nothing is retained.
+ * @param r     Result to offer.
+ */
+void topk_heap_offer(MovieResult* heap, size_t* size, size_t cap, const MovieResult* r);
+
+/**
  * Full-sort reference: copies candidates into work (room for count), sorts,
  * and writes the first min(k, count) results to out.
  */
