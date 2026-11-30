@@ -10,6 +10,8 @@
 /tests/test_simd_support.exe
 /tests/test_partition
 /tests/test_partition.exe
+/tests/test_search_mt
+/tests/test_search_mt.exe
 /tests/search_check_*/
 *.obj
 /.venv/
@@ -35,4 +37,7 @@ x86/
 *.ilk
 /build/vs/
 /data/full_movies.bin
+/verify_corpus
 /verify_corpus.exe
+/results/multicore_example.txt
+/results/multicore_correctness.txt
