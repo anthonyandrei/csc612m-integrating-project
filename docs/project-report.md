@@ -20,7 +20,7 @@ The single-thread SIMD mode also uses AVX2 for normalization. Each AVX2 iteratio
 
 The CMU Movie Summary Corpus provides plot summaries in `plot_summaries.txt` and movie metadata in `movie.metadata.tsv`. The preparation script joins the two files by Wikipedia movie ID and takes the title from the metadata. Of the 42,306 plot rows, 42,207 had matching metadata and were included in the benchmark corpus. The remaining 99 had no metadata match. See the [generation manifest](../data/reports/manifest.json).
 
-The encoder produces one 384-component float32 vector per movie. For plots longer than 254 tokens, the script encodes chunks separately and averages their vectors component by component. The resulting `data/full_movies.bin` stores the movie IDs, titles, and embeddings.
+The Python script uses the pretrained Sentence Transformers model `all-MiniLM-L6-v2` to turn each plot summary into a 384-component float32 vector. For plots longer than 254 tokens, the script encodes chunks separately and averages their vectors component by component. The resulting `data/full_movies.bin` stores the movie IDs, titles, and embeddings.
 
 ### Example movie record
 
