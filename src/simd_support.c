@@ -103,7 +103,7 @@ void detect_simd_capabilities(SIMDCapabilities* caps) {
 }
 
 void print_simd_capabilities(const SIMDCapabilities* caps) {
-    printf("--- Target CPU & Vector Diagnostics (AC 1) ---\n");
+    printf("--- Target CPU & Vector Diagnostics ---\n");
     printf("  CPU Vendor:            %s\n", caps->vendor);
     if (caps->brand[0])
         printf("  CPU Brand:             %s\n", caps->brand);

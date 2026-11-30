@@ -18,7 +18,7 @@ static int g_tests_passed = 0;
     } \
 } while(0)
 
-/* Exact expected reference values for all 16 sample movies (Issue #2 AC 4 & Review Finding #3) */
+/* Exact expected reference values for all 16 sample movies */
 typedef struct {
     uint64_t wiki_id;
     const char* title;
@@ -94,7 +94,7 @@ static int test_load_valid_sample(void) {
     uintptr_t addr = (uintptr_t)corpus->vectors;
     TEST_ASSERT((addr % 32) == 0, "Vectors buffer is not 32-byte aligned for AVX2!");
 
-    /* Verify every movie's ID, title, and exact vector coordinates (Review Finding #3) */
+    /* Verify every movie's ID, title, and exact vector coordinates */
     for (uint32_t i = 0; i < corpus->num_movies; i++) {
         TEST_ASSERT(corpus->wiki_ids[i] == EXPECTED_SAMPLE_MOVIES[i].wiki_id, "Movie ID mismatch");
         TEST_ASSERT(strcmp(corpus->titles[i], EXPECTED_SAMPLE_MOVIES[i].title) == 0, "Movie title mismatch");
@@ -263,7 +263,7 @@ static int test_empty_corpus(void) {
     return 1;
 }
 
-/* Test 9: Directly test detection of swapped vector rows (Review Finding #3) */
+/* Test 9: Directly test detection of swapped vector rows */
 static int test_swapped_vectors_detected(void) {
     g_tests_run++;
     printf("Running test_swapped_vectors_detected...\n");
@@ -294,7 +294,7 @@ static int test_swapped_vectors_detected(void) {
 
 int main(void) {
     printf("=========================================================\n");
-    printf(" Movie Vector Loader & Input Contract Test Suite (Issue #2)\n");
+    printf(" Movie Vector Loader & Input Contract Test Suite\n");
     printf("=========================================================\n\n");
 
     if (!test_load_valid_sample()) return 1;

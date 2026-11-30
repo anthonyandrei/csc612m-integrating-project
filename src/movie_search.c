@@ -111,19 +111,22 @@ static void heap_sift_down(MovieResult* heap, size_t size, size_t i) {
     }
 }
 
+void topk_heap_offer(MovieResult* heap, size_t* size, size_t cap, const MovieResult* r) {
+    if (*size < cap) {
+        heap[*size] = *r;
+        heap_sift_up(heap, *size);
+        (*size)++;
+    } else if (cap > 0 && movie_result_ranks_before(r, &heap[0])) {
+        heap[0] = *r;
+        heap_sift_down(heap, *size, 0);
+    }
+}
+
 /* Retains the best min(k, n) of c[0..n) in heap; returns the retained count. */
 static size_t heap_select(const MovieResult* c, size_t n, size_t k, MovieResult* heap) {
     size_t size = 0;
-    for (size_t i = 0; i < n; i++) {
-        if (size < k) {
-            heap[size] = c[i];
-            heap_sift_up(heap, size);
-            size++;
-        } else if (movie_result_ranks_before(&c[i], &heap[0])) {
-            heap[0] = c[i];
-            heap_sift_down(heap, size, 0);
-        }
-    }
+    for (size_t i = 0; i < n; i++)
+        topk_heap_offer(heap, &size, k, &c[i]);
     return size;
 }
 
@@ -167,5 +170,17 @@ float dot_product_simd_ymm(const float* a, const float* b, uint32_t dim) {
         sum += a[i] * b[i];
     }
     return sum;
+}
+
+/**
+ * Emulated fallback for non-x86_64 platforms (e.g. ARM64 development hosts).
+ * On x86-64 Windows / Linux, this is overridden by src/normalize_simd_x64.asm.
+ */
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((weak))
+#endif
+void normalize_movie_simd(const float* raw, float* normalized, uint32_t dim) {
+    if (!raw || !normalized || dim == 0) return;
+    normalize_movie(raw, normalized, dim);
 }
 #endif

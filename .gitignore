@@ -34,3 +34,5 @@ x86/
 *.idb
 *.ilk
 /build/vs/
+/data/full_movies.bin
+/verify_corpus.exe

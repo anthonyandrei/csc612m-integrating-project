@@ -24,6 +24,18 @@ typedef struct {
 void normalize_movie(const float* raw, float* normalized, uint32_t dim);
 
 /**
+ * Normalizes a movie vector to unit length using 256-bit AVX2 registers.
+ * Uses overflow-safe 3-pass max-abs scaling matching normalize_movie, with
+ * scalar remainder loops for dimensions not divisible by 8. Supports in-place
+ * normalization (raw == normalized).
+ *
+ * @param raw         Original vector; unchanged unless used as the output.
+ * @param normalized  Buffer receiving the normalized vector.
+ * @param dim         Number of vector components.
+ */
+void normalize_movie_simd(const float* raw, float* normalized, uint32_t dim);
+
+/**
  * Sorts candidate results in place by descending score and ascending movie ID
  * for exactly equal scores. Scores must be finite.
  *
@@ -76,6 +88,18 @@ int partitions_are_valid(size_t count, const CandidateRange* parts, size_t num_p
 size_t select_top_k_partitioned(const MovieResult* candidates, size_t count,
                                 const CandidateRange* parts, size_t num_parts,
                                 size_t k, MovieResult* scratch, MovieResult* out);
+
+/**
+ * Offers one result to a K-bounded heap, the building block shared by the serial
+ * partitioned and the multicore selection. The heap root is the lowest-ranked
+ * retained result, so a new result only enters if it ranks before the root.
+ *
+ * @param heap  Room for cap results.
+ * @param size  In/out: number of results currently retained (starts at 0).
+ * @param cap   Heap capacity (K for the range). With cap == 0 nothing is retained.
+ * @param r     Result to offer.
+ */
+void topk_heap_offer(MovieResult* heap, size_t* size, size_t cap, const MovieResult* r);
 
 /**
  * Full-sort reference: copies candidates into work (room for count), sorts,

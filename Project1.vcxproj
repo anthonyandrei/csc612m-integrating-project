@@ -84,6 +84,7 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>WIN32;_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
+      <OpenMPSupport>true</OpenMPSupport>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -98,6 +99,7 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>WIN32;NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
+      <OpenMPSupport>true</OpenMPSupport>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -110,6 +112,7 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
+      <OpenMPSupport>true</OpenMPSupport>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -124,6 +127,7 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
+      <OpenMPSupport>true</OpenMPSupport>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -134,6 +138,7 @@
     <ClCompile Include="src\main.c" />
     <ClCompile Include="src\movie_loader.c" />
     <ClCompile Include="src\movie_search.c" />
+    <ClCompile Include="src\movie_search_mt.c" />
     <ClCompile Include="src\simd_support.c" />
     <ClCompile Include="src\verify_corpus.c"><ExcludedFromBuild>true</ExcludedFromBuild></ClCompile>
   </ItemGroup>
@@ -144,11 +149,18 @@
       <Outputs>$(IntDir)dot_simd_x64.obj</Outputs>
       <LinkObjects>true</LinkObjects>
     </CustomBuild>
+    <CustomBuild Include="src\normalize_simd_x64.asm">
+      <ExcludedFromBuild Condition="'$(Platform)'!='x64'">true</ExcludedFromBuild>
+      <Command>nasm -f win64 "%(FullPath)" -o "$(IntDir)normalize_simd_x64.obj"</Command>
+      <Outputs>$(IntDir)normalize_simd_x64.obj</Outputs>
+      <LinkObjects>true</LinkObjects>
+    </CustomBuild>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="include\movie_contract.h" />
     <ClInclude Include="include\movie_loader.h" />
     <ClInclude Include="include\movie_search.h" />
+    <ClInclude Include="include\movie_search_mt.h" />
     <ClInclude Include="include\simd_support.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

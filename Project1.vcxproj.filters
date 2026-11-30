@@ -24,12 +24,18 @@
     <ClCompile Include="src\movie_search.c">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="src\movie_search_mt.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="src\verify_corpus.c">
       <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <CustomBuild Include="src\dot_simd_x64.asm">
+      <Filter>Source Files</Filter>
+    </CustomBuild>
+    <CustomBuild Include="src\normalize_simd_x64.asm">
       <Filter>Source Files</Filter>
     </CustomBuild>
   </ItemGroup>
@@ -41,6 +47,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="include\movie_search.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="include\movie_search_mt.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="include\simd_support.h">
