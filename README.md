@@ -4,12 +4,20 @@ CSC612M (Advanced Computer Architecture), De La Salle University, 1st Term SY 20
 
 This command-line program finds similar movies by comparing their plot embeddings. It includes a scalar C baseline, a single-thread AVX2 implementation, and an OpenMP implementation that combines AVX2 scoring with per-worker top-K selection.
 
-- Proposal
-  - [Proposal document](docs/proposal-doc.pdf)
-  - [Proposal video](https://drive.google.com/file/d/1ja09MC404rA_IRstCRpHqdqC-wjBU5wy/view?usp=sharing)
-- [Mid-milestone video](https://drive.google.com/file/d/12p9rj7fIBnkOU6R-_yARsYb9zws33eut/view?usp=sharing)
+## Final report
+
 - [Project report](docs/project-report.md)
-  - [Benchmark logs and data](docs/benchmark/README.md)
+- [Source and Visual Studio build](Project1.sln)
+- [Correctness output and benchmark logs](docs/benchmark/README.md)
+
+## Mid-milestone
+
+- [Mid-milestone video](https://drive.google.com/file/d/12p9rj7fIBnkOU6R-_yARsYb9zws33eut/view?usp=sharing)
+
+## Proposal
+
+- [Proposal document](docs/proposal-doc.pdf)
+- [Proposal video](https://drive.google.com/file/d/1ja09MC404rA_IRstCRpHqdqC-wjBU5wy/view?usp=sharing)
 
 ## Run the sample on Windows
 
@@ -23,6 +31,10 @@ This command-line program finds similar movies by comparing their plot embedding
 ```
 
 The fixture is ready to use. Python is needed for generating datasets and running the synthetic benchmark driver.
+
+The Visual Studio console below shows a four-worker run on the full corpus.
+
+![Visual Studio console showing ten recommendations, query time, and verify=ok for a four-worker full-corpus run.](docs/benchmark/figures/sample-execution.png)
 
 ## Search modes
 
