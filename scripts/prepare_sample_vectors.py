@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Generate a reproducible sample binary movie vector dataset following the MVE1
-input contract specification for Issue #2.
+input contract specification.
 
 Features:
 - Selects 16 real movies from the CMU Movie Summary Corpus (with matched metadata).

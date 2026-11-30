@@ -238,7 +238,7 @@ static int test_sample_corpus_parity(void) {
 
 int main(void) {
     printf("=========================================================\n");
-    printf(" Single-Thread SIMD Kernel Verification Suite (Issues #5 & #15)\n");
+    printf(" Single-Thread SIMD Kernel Verification Suite\n");
     printf("=========================================================\n");
 
     SIMDCapabilities caps;

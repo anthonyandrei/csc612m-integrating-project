@@ -133,7 +133,7 @@ src/normalize_simd_x64.$(OBJ_EXT): src/normalize_simd_x64.asm
 $(SEARCH_BIN): $(SRC) src/movie_search.c src/movie_search_mt.c src/simd_support.c src/main.c $(ASM_OBJ) $(HEADERS)
 	$(CC) $(CFLAGS) $(SCALAR_FLAGS) $(OMP_FLAGS) $(SRC) src/movie_search.c src/movie_search_mt.c src/simd_support.c src/main.c $(ASM_OBJ) -o $(SEARCH_BIN) $(LDFLAGS)
 
-# Rebuild when source OR headers change (addresses review finding #4)
+# Rebuild when source OR headers change
 $(TEST_BIN): $(SRC) $(TEST_SRC) $(HEADERS)
 	$(CC) $(CFLAGS) $(SRC) $(TEST_SRC) -o $(TEST_BIN) $(LDFLAGS)
 

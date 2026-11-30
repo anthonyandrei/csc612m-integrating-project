@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 /**
- * Diagnostics and capability flags for CPU and operating system vector support (AC 1).
+ * Diagnostics and capability flags for CPU and operating system vector support.
  */
 typedef struct {
     int has_cpuid;           /**< CPUID instruction is supported. */

@@ -1,5 +1,5 @@
 ; =============================================================================
-; Single-Thread 256-Bit AVX2 SIMD Vector Normalization Kernel (Issue #15)
+; Single-Thread 256-Bit AVX2 SIMD Vector Normalization Kernel
 ; CSC612M: Advanced Computer Architecture, De La Salle University
 ;
 ; Normalizes a single-precision float vector to unit length using 256-bit AVX2
