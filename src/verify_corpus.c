@@ -4,6 +4,10 @@
 #include <string.h>
 #include <math.h>
 
+/**
+ * Validate an MVE1 corpus and optional expected movie count. Print a
+ * diagnostic and return 1 on failure, or return 0 on success.
+ */
 int main(int argc, char** argv) {
     if (argc < 2) {
         fprintf(stderr, "Usage: %s <path_to_mve1.bin> [expected_count]\n", argv[0]);

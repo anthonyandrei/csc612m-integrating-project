@@ -87,6 +87,7 @@ static void heap_swap(MovieResult* a, MovieResult* b) {
     *b = t;
 }
 
+/** Restore heap order from an appended leaf so the lowest-ranked result stays at the root. */
 static void heap_sift_up(MovieResult* heap, size_t i) {
     while (i > 0) {
         size_t parent = (i - 1) / 2;
@@ -97,6 +98,7 @@ static void heap_sift_up(MovieResult* heap, size_t i) {
     }
 }
 
+/** Restore heap order below a replaced entry within the first size elements. */
 static void heap_sift_down(MovieResult* heap, size_t size, size_t i) {
     for (;;) {
         size_t worst = i, left = 2 * i + 1, right = left + 1;

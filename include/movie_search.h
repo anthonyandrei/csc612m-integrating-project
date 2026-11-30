@@ -6,7 +6,7 @@
 typedef struct {
     uint64_t id;      /**< Wikipedia movie ID, used to break exact score ties. */
     uint32_t index;   /**< Index into the corresponding MovieCorpus arrays. */
-    float score;      /**< Scalar dot product of normalized vectors. */
+    float score;      /**< Dot product of normalized vectors. */
 } MovieResult;
 
 
@@ -70,6 +70,7 @@ int movie_result_ranks_before(const MovieResult* a, const MovieResult* b);
 /**
  * Splits count candidates into parts contiguous ranges whose sizes differ by
  * at most one. When parts > count, trailing ranges are empty.
+ * @param out Room for parts ranges. May be NULL when parts is zero.
  * @return Number of ranges written (parts), or 0 if parts == 0.
  */
 size_t make_even_partitions(size_t count, size_t parts, CandidateRange* out);
@@ -104,6 +105,7 @@ void topk_heap_offer(MovieResult* heap, size_t* size, size_t cap, const MovieRes
 /**
  * Full-sort reference: copies candidates into work (room for count), sorts,
  * and writes the first min(k, count) results to out.
+ * @return Number of results written.
  */
 size_t select_top_k_reference(const MovieResult* candidates, size_t count,
                               size_t k, MovieResult* work, MovieResult* out);

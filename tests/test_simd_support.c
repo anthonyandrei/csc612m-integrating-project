@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <string.h>
 
+/** Print the host SIMD diagnostics and verify CPU vendor detection. */
 int main(void) {
     SIMDCapabilities caps;
     memset(&caps, 0, sizeof(caps));

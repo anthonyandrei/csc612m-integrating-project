@@ -20,6 +20,7 @@ static long checks = 0;
     fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
 
 static uint32_t rng_state = 987654321u;
+/** Advance the deterministic fixture generator and return its next value. */
 static uint32_t next_rand(void) {
     rng_state = rng_state * 1664525u + 1013904223u;
     return rng_state >> 8;
@@ -37,6 +38,7 @@ static void* alloc32(size_t bytes) {
 #endif
 }
 
+/** Release storage allocated by alloc32. */
 static void free32(void* p) {
 #if defined(_WIN32)
     _aligned_free(p);
@@ -87,6 +89,7 @@ static int fixture_init(Fixture* f, uint32_t n, uint32_t dim, uint32_t distinct)
     return 1;
 }
 
+/** Release the corpus arrays and normalized vectors owned by the fixture. */
 static void fixture_free(Fixture* f) {
     free(f->corpus.wiki_ids);
     free(f->corpus.titles);
@@ -154,6 +157,7 @@ static void check_parity(const Fixture* f, uint32_t query, size_t k, int threads
     free(out);
 }
 
+/** Print a multicore example alongside its full-sort reference. */
 static void print_walkthrough(void) {
     enum { N = 6, DIM = 8, K = 3, T = 8 };
     Fixture f;
@@ -191,6 +195,10 @@ static void print_walkthrough(void) {
     fixture_free(&f);
 }
 
+/**
+ * Compare multicore and reference rankings across corpus sizes, dimensions,
+ * tie patterns, and worker counts.
+ */
 static void test_parity_matrix(void) {
     const uint32_t movies[] = {1, 2, 3, 6, 38, 201}; /* 0, 1, 2, 5, 37, 200 candidates */
     const uint32_t dims[] = {8, 32, 384};
@@ -221,6 +229,7 @@ static void test_parity_matrix(void) {
     }
 }
 
+/** Check multicore handling of a corpus containing only the query. */
 static void test_empty_candidates(void) {
     Fixture f;
     MovieMatch out[4];
@@ -236,6 +245,7 @@ static void test_empty_candidates(void) {
     printf("PASS  empty candidate set (0 candidates, 1..64 workers)\n");
 }
 
+/** Check rejection of invalid queries and non-finite candidate vectors. */
 static void test_invalid_vectors(void) {
     Fixture f;
     MovieMatch out[8];
@@ -289,6 +299,7 @@ static void test_invalid_vectors(void) {
            failures == fails_before ? "PASS" : "FAIL");
 }
 
+/** Check that invalid multicore arguments return an error. */
 static void test_bad_arguments(void) {
     Fixture f;
     MovieMatch out[4];
@@ -310,6 +321,7 @@ static void test_bad_arguments(void) {
            failures == fails_before ? "PASS" : "FAIL");
 }
 
+/** Run the multicore walkthrough and correctness checks. */
 int main(void) {
     printf("Multicore top-K correctness (OpenMP workers + AVX2 scorer vs full sort)\n");
     printf("===================================================================\n\n");

@@ -64,6 +64,7 @@ def get_sweep_datasets(
 
 
 def dataset_filename(candidates: int, dim: int, seed: int) -> str:
+    """Name a corpus file from the candidate count, dimension, and seed."""
     return f"synth_c{candidates}_d{dim}_s{seed}.bin"
 
 
@@ -75,10 +76,12 @@ def derive_config_seed(base_seed: int, candidates: int, dim: int) -> int:
 
 
 def expected_file_size(num_movies: int, dim: int) -> int:
+    """Return the MVE1 file size in bytes, including metadata and vectors."""
     return 12 + (num_movies * 136) + (num_movies * dim * 4)
 
 
 def sha256_file(filepath: str) -> str:
+    """Hash the file contents and return the hexadecimal SHA-256 digest."""
     h = hashlib.sha256()
     with open(filepath, "rb") as f:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
@@ -87,6 +90,7 @@ def sha256_file(filepath: str) -> str:
 
 
 def _load_manifest(output_dir: str) -> dict:
+    """Read the workload manifest, or return an empty dict if it cannot be read as a JSON object."""
     manifest_path = os.path.join(output_dir, MANIFEST_FILENAME)
     if not os.path.isfile(manifest_path):
         return {}
@@ -99,6 +103,7 @@ def _load_manifest(output_dir: str) -> dict:
 
 
 def _save_manifest_entry(output_dir: str, info: dict) -> None:
+    """Record dataset metadata in the output directory manifest."""
     os.makedirs(output_dir, exist_ok=True)
     manifest = _load_manifest(output_dir)
     existing = manifest.get("datasets", [])
@@ -136,6 +141,7 @@ def _save_manifest_entry(output_dir: str, info: dict) -> None:
 
 
 def _lookup_recorded_sha256(output_dir: str, filename: str, candidates: int, dim: int, base_seed: int) -> str | None:
+    """Return the recorded digest for this workload, or None if there is no match."""
     manifest = _load_manifest(output_dir)
     for rec in manifest.get("datasets", []):
         if (
@@ -277,6 +283,7 @@ def generate_all_sweep_datasets(
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parse synthetic workload generation options."""
     parser = argparse.ArgumentParser(
         description="Generate reproducible synthetic MVE1 datasets for Issue #17."
     )
@@ -289,6 +296,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Generate the requested synthetic corpora and return the CLI exit status."""
     args = parse_args(argv)
     print(f"Synthetic MVE1 Generator (seed={args.seed}, output_dir={args.output_dir})")
     if args.candidates is not None:

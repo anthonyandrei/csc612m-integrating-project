@@ -13,6 +13,7 @@
 #endif
 
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
+/** Read CPUID for the given leaf and subleaf into info in EAX, EBX, ECX, EDX order. */
 static void get_cpuid(int leaf, int subleaf, int info[4]) {
 #if defined(_MSC_VER)
     __cpuidex(info, leaf, subleaf);
@@ -21,6 +22,10 @@ static void get_cpuid(int leaf, int subleaf, int info[4]) {
 #endif
 }
 
+/**
+ * Read XCR0 to check which extended register states the OS saves. Call only
+ * after checking OSXSAVE. Apple Clang builds return zero without reading XCR0.
+ */
 static uint64_t get_xcr0(void) {
 #if defined(_MSC_VER)
     return _xgetbv(0);

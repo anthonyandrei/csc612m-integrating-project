@@ -65,6 +65,7 @@ static double reference_cosine(const float* a, const float* b, uint32_t dim) {
     return dot;
 }
 
+/** Check dot products for orthogonal, collinear, and opposite vectors. */
 static int test_known_vectors(void) {
     float a[8] = {1, 0, 0, 0, 0, 0, 0, 0};
     float b[8] = {0, 1, 0, 0, 0, 0, 0, 0};
@@ -83,6 +84,7 @@ static int test_known_vectors(void) {
     return 0;
 }
 
+/** Compare SIMD dot products with a double-precision reference across remainder sizes. */
 static int test_remainder_dimensions(void) {
     static const uint32_t test_dims[] = {0, 1, 2, 3, 7, 8, 9, 15, 16, 31, 32, 383, 384, 385};
     size_t num_tests = sizeof(test_dims) / sizeof(test_dims[0]);
@@ -116,6 +118,7 @@ static int test_remainder_dimensions(void) {
     return 0;
 }
 
+/** Check SIMD normalization on known vectors, large values, and in-place buffers. */
 static int test_simd_normalization_known_and_extremes(void) {
     /* Small remainder vector (dim = 3) */
     float v3[3] = {3.0f, -4.0f, 0.0f};
@@ -154,6 +157,7 @@ static int test_simd_normalization_known_and_extremes(void) {
     return 0;
 }
 
+/** Compare SIMD normalization with the reference across remainder sizes. */
 static int test_simd_normalization_remainder_dimensions(void) {
     static const uint32_t test_dims[] = {1, 2, 3, 7, 8, 9, 15, 16, 31, 32, 383, 384, 385};
     size_t num_tests = sizeof(test_dims) / sizeof(test_dims[0]);
@@ -188,6 +192,10 @@ static int test_simd_normalization_remainder_dimensions(void) {
     return 0;
 }
 
+/**
+ * Compare scalar and SIMD scores on the sample corpus against the double-
+ * precision reference.
+ */
 static int test_sample_corpus_parity(void) {
     MovieCorpus* corpus = NULL;
     CorpusStatus status = load_movie_corpus("data/sample_movies.bin", 0, &corpus);
@@ -236,6 +244,7 @@ static int test_sample_corpus_parity(void) {
     return 0;
 }
 
+/** Run the SIMD kernel checks after reporting host capabilities. */
 int main(void) {
     printf("=========================================================\n");
     printf(" Single-Thread SIMD Kernel Verification Suite\n");

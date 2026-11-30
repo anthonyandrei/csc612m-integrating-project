@@ -42,6 +42,7 @@ from run_synthetic_benchmarks import (
 
 
 def test_determinism_reuse_and_tamper_detection() -> None:
+    """Check that generation is reproducible and reuse detects tampered files."""
     with tempfile.TemporaryDirectory(prefix="synth_det_") as tmp:
         dir_a = os.path.join(tmp, "a")
         dir_b = os.path.join(tmp, "b")
@@ -77,6 +78,7 @@ def test_determinism_reuse_and_tamper_detection() -> None:
 
 
 def test_sweep_plan_and_shared_datasets() -> None:
+    """Check planned configurations and shared corpus reuse across modes."""
     plan = build_sweep_plan(modes=["scalar", "simd"], multicore_mode="multicore")
 
     assert (REF_CANDIDATES, REF_DIM, REF_K, REF_WORKERS) == (40000, 384, 10, 4)
@@ -115,6 +117,7 @@ def test_sweep_plan_and_shared_datasets() -> None:
 
 
 def test_parse_threads_used() -> None:
+    """Check that the runner reads the actual worker count from CLI output."""
     sample_stdout = (
         "movies=1001 dimension=384 query=1 K=2 runs=30 warmups=1\n"
         "candidate_normalization_ms=1.250000 query_median_ms=0.500000 threads_used=2 verify=ok\n"
@@ -167,6 +170,7 @@ def test_end_to_end_runner(binary: str) -> None:
 
 
 def main() -> int:
+    """Run the synthetic workload checks and return the CLI exit status."""
     parser = argparse.ArgumentParser(description="Verify synthetic workload generator and runner (Issue #17).")
     parser.add_argument("--binary", default=detect_search_binary(), help="Path to movie_search binary")
     args = parser.parse_args()

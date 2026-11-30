@@ -55,6 +55,7 @@ static double reference_score_dim(const float* a, const float* b, uint32_t dim) 
     return dot / (sqrt(aa) * sqrt(bb));
 }
 
+/** Compute the double-precision reference score for the three-component fixture. */
 static double reference_score(const float* a, const float* b) {
     return reference_score_dim(a, b, 3);
 }
@@ -69,6 +70,7 @@ static const float rem_vectors[6][11] = {
     { 0,  0,  1,  0,  1,  0,  1,  0,  1,  1,  0}  /* 60: Orthogonal (cos = 0.0) */
 };
 
+/** Write the eleven-component corpus used to exercise the SIMD remainder. */
 static int write_remainder_fixture(const char* path) {
     MovieHeader header = {{'M', 'V', 'E', '1'}, 6, 11};
     FILE* file = fopen(path, "wb");

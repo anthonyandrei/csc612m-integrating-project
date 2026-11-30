@@ -11,6 +11,7 @@ import matplotlib.pyplot as plt
 
 
 def chart(title, grid_axis):
+    """Create a benchmark figure and axes with the specified grid direction."""
     figure, axes = plt.subplots(figsize=(7.5, 3.65), layout="constrained")
     axes.set_title(title, loc="left", fontweight="bold", pad=14)
     axes.spines[["top", "right"]].set_visible(False)
@@ -20,6 +21,7 @@ def chart(title, grid_axis):
 
 
 def main():
+    """Generate the benchmark charts."""
     benchmark = Path(__file__).resolve().parents[1] / "docs" / "benchmark"
     output = benchmark / "figures"
     output.mkdir(exist_ok=True)
