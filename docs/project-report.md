@@ -111,3 +111,9 @@ python scripts\run_synthetic_benchmarks.py --binary x64\Release\Project1.exe --m
 ## Conclusion
 
 On the full corpus, replacing the scalar kernels with AVX2 reduced median query time from 15.10 ms to 9.01 ms. Adding OpenMP workers and bounded top-K selection brought it to 2.91 ms with four workers and preserved the reference top 10 for the tested query. These measurements cover search latency on precomputed embeddings. They do not measure the time to encode plots or whether users find the recommendations relevant.
+
+## Lessons and unfinished evaluation
+
+The full-corpus comparison showed why the choice of top-K algorithm matters when interpreting parallel speedup. Multicore search changed both the scoring schedule and the selection algorithm, so the worker-count sweep gives a more direct comparison of thread scaling. The four-worker run was slightly slower than the two-worker run in that sweep, which makes it worth measuring worker counts on the machine used for the demo.
+
+The evaluation still leaves open how much timings vary across independent sessions and how much speedup comes from the heap-based selection alone. Recommendation relevance and end-to-end time including embedding generation remain unmeasured.
