@@ -10,6 +10,7 @@ static int failures = 0;
     fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
 
 static uint32_t rng_state = 12345;
+/** Advance the deterministic fixture generator and return its next value. */
 static uint32_t next_rand(void) {
     rng_state = rng_state * 1664525u + 1013904223u;
     return rng_state >> 8;
@@ -24,6 +25,7 @@ static void make_candidates(MovieResult* c, size_t n, uint32_t distinct) {
     }
 }
 
+/** Compare partitioned top-K with a full sort and add discrepancies to the failure count. */
 static void check_case(const MovieResult* c, size_t n, const CandidateRange* parts,
                        size_t np, size_t k) {
     MovieResult* scratch = malloc((np * k + 1) * sizeof(*scratch));
@@ -91,6 +93,7 @@ static void print_walkthrough(void) {
         CHECK(out[i].id == ref[i].id);
 }
 
+/** Run the partition walkthrough and top-K reference checks. */
 int main(void) {
     print_walkthrough();
 

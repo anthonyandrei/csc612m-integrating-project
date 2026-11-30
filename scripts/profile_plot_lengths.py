@@ -12,6 +12,7 @@ DATA_PATH = "data/raw/MovieSummaries/plot_summaries.txt"
 MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
 
 def main():
+    """Measure full-corpus plot lengths against the tokenizer limit."""
     print(f"Loading tokenizer for {MODEL_NAME}...")
     tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
     max_seq_len = 256

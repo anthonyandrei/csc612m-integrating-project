@@ -24,6 +24,7 @@ static void* aligned_alloc_32(size_t size) {
 #endif
 }
 
+/** Release a pointer returned by aligned_alloc_32 using the matching platform allocator. */
 static void aligned_free_32(void* ptr) {
 #if defined(_MSC_VER) || defined(__MINGW32__)
     _aligned_free(ptr);

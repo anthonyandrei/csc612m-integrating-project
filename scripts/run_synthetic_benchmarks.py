@@ -104,6 +104,7 @@ def build_sweep_plan(
     sweep_tags: dict[tuple[str, SweepPoint], list[str]] = {}
 
     def add_point(mode: str, sweep_name: str, pt: SweepPoint) -> None:
+        """Add a configuration to the sweep plan for the given search mode."""
         key = (mode, pt)
         if key not in sweep_tags:
             ordered_keys.append(key)
@@ -274,6 +275,7 @@ def run_sweeps(
     ref_k: int = REF_K,
     ref_workers: int = REF_WORKERS,
 ) -> list[dict]:
+    """Run the planned workloads, save CSV and JSON reports, and return the result rows."""
     resolved_binary = os.path.abspath(binary)
     if not os.path.isfile(resolved_binary):
         raise FileNotFoundError(
@@ -419,6 +421,7 @@ def run_sweeps(
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parse synthetic benchmark runner options."""
     parser = argparse.ArgumentParser(
         description="Run reproducible synthetic benchmark sweeps through movie_search (Issue #17)."
     )
@@ -446,6 +449,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run the requested benchmark sweeps and return the CLI exit status."""
     args = parse_args(argv)
     run_sweeps(
         binary=args.binary,

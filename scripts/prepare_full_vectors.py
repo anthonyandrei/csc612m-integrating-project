@@ -50,6 +50,7 @@ try:
     model = SentenceTransformer(MODEL_NAME, device="cpu")
     
     def encode_plot(text):
+        """Encode a plot using the configured sentence embedding model."""
         return encode_with_chunking(text, tokenizer, model)
 
 except ImportError as e:
@@ -89,6 +90,7 @@ def load_metadata() -> dict:
 
 
 def main():
+    """Prepare full-corpus movie vectors and write the binary and validation reports."""
     if not RAW_PLOTS.exists() or not RAW_METADATA.exists():
         print(f"Error: Raw data not found at {RAW_PLOTS.parent}.", file=sys.stderr)
         print("Run the Dataset Download steps from README.md first.", file=sys.stderr)

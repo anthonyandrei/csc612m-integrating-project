@@ -1,5 +1,5 @@
 /** @file
- * @brief Command-line scalar movie search and timing benchmark.
+ * @brief Command-line movie search and timing benchmark.
  */
 #include "movie_loader.h"
 #include "movie_search.h"
@@ -23,8 +23,8 @@
 #define MAX_PARTITIONS 4096
 
 /**
- * Portable monotonic time in milliseconds.
- * Uses QueryPerformanceCounter on Windows, clock_gettime on POSIX.
+ * Reads the monotonic clock using QueryPerformanceCounter or clock_gettime.
+ * @return Milliseconds from an unspecified origin, for elapsed-time calculations.
  */
 static double get_time_ms(void) {
 #if defined(_WIN32)
@@ -79,7 +79,8 @@ static int parse_positive(const char* text, uint64_t* value) {
 }
 
 /**
- * Prints a title with backslashes and control delimiters escaped.
+ * Writes a TSV title field without a trailing newline.
+ * Escapes backslashes, tabs, line feeds, and carriage returns.
  * @param title Null-terminated title to print to standard output.
  */
 static void print_title(const char* title) {
@@ -141,10 +142,8 @@ static double normalize_candidates(const MovieCorpus* corpus, uint32_t query,
 /**
  * Normalizes the query, then scores every other movie against it in corpus order.
  *
- * Every search mode calls this, so query normalization, query exclusion and
- * score accumulation cannot drift apart between the scalar, SIMD and
- * partitioned paths. When use_simd is nonzero, both query normalization and
- * dot-product scoring use the AVX2 kernels.
+ * The multicore path uses this function for its serial reference scores.
+ * Matching its SIMD kernels lets the reference compare scores exactly.
  * @param corpus Loaded corpus.
  * @param query Corpus index of the query movie, which is skipped.
  * @param normalized_vectors Normalized candidate vectors, num_movies * vector_dim floats.
@@ -191,29 +190,29 @@ enum SearchMode {
 /**
  * Runs a fixed-query benchmark and prints its ordered top-K results.
  *
- * Arguments are the corpus path, query movie ID, K, and optional mode
- * [scalar|simd|both|partitioned|multicore]. The partitioned mode accepts one more
- * optional argument, the partition count (default 4); the multicore mode accepts
- * an optional worker (OpenMP thread) count (default 4).
- * One warmup precedes RUNS measured searches; loading and printing are excluded
- * from query timing. Candidate normalization is timed separately.
- * In partitioned mode, scoring, partitioning, per-partition heap selection and
- * merging are all inside the timed query, and the result is verified against a
- * full-sort reference (untimed) before printing.
- * @param argc Argument count, including the program name; 4 to 6.
- * @param argv Argument strings: program name, corpus path, query ID, K, optional mode,
- *             and optional partition count.
- * In multicore mode, query normalization, AVX2 scoring, per-worker heaps, thread
- * coordination and the sequential merge/sort are all inside the timed query, and
- * the result is verified against a full-sort reference (untimed) before printing.
- * @return 0 on success, or 1 for invalid input, an allocation failure, or a
- *         partitioned/multicore result mismatch.
+ * The default mode is both, which times scalar and SIMD and prints the SIMD
+ * results. Partitioned and multicore default to four partitions or workers.
+ * K must be in 1..N-1, where N is the number of movies in the corpus.
+ *
+ * One warmup precedes RUNS measured searches. Candidate normalization is
+ * timed separately. Query timing includes query normalization, scoring,
+ * and sorting or top-K selection. Multicore timing also includes thread
+ * coordination. Loading, reference checks, and printing are outside the
+ * query timer. Partitioned and multicore results are checked against a full sort.
+ *
+ * @param argc Argument count including the program name, from 4 to 6.
+ * @param argv Program name, corpus path, query ID, K, optional mode, and
+ *             optional partition or worker count for the corresponding mode.
+ *             Modes also accept a double-hyphen prefix.
+ * @return 0 on success, or 1 for invalid arguments, a corpus load failure,
+ *         an allocation or search failure, or a reference mismatch.
  */
 int main(int argc, char** argv) {
-    uint64_t id, k;
+    uint64_t query_id;
+    uint64_t k;
     uint64_t partition_count = 4;
     uint64_t thread_count = 4;
-    int rc = 0;
+    int exit_status = 0;
     MovieCorpus* corpus = NULL;
     enum SearchMode mode = MODE_BOTH;
 
@@ -248,7 +247,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    if (!parse_positive(argv[2], &id) || !parse_positive(argv[3], &k)) {
+    if (!parse_positive(argv[2], &query_id) || !parse_positive(argv[3], &k)) {
         fprintf(stderr, "Usage: movie_search <corpus.bin> <query-id> <K> (positive integers)\n");
         return 1;
     }
@@ -257,12 +256,13 @@ int main(int argc, char** argv) {
         fprintf(stderr, "Invalid corpus: %s\n", corpus_status_to_string(status));
         return 1;
     }
+    /* Use the last match if an ID appears more than once. */
     uint32_t query = corpus->num_movies;
     for (uint32_t i = 0; i < corpus->num_movies; i++) {
-        if (corpus->wiki_ids[i] == id)
+        if (corpus->wiki_ids[i] == query_id)
             query = i;
     }
-    /* The query itself cannot be a result, leaving at most N - 1 candidates. */
+    /* Excluding the query leaves at most N - 1 candidates. */
     if (query == corpus->num_movies || k >= corpus->num_movies) {
         fprintf(stderr, "Unknown query ID or K outside 1..N-1\n");
         free_movie_corpus(corpus);
@@ -316,17 +316,8 @@ int main(int argc, char** argv) {
     }
     if (!alloc_ok) {
         fprintf(stderr, "Allocation failed\n");
-        free(matches);
-        free(parts);
-        free(topk);
-        free(scratch);
-        free(work);
-        free(expected);
-        free(normalized_vectors);
-        free(normalized_query);
-        free(results);
-        free_movie_corpus(corpus);
-        return 1;
+        exit_status = 1;
+        goto cleanup;
     }
     const MovieResult* shown = results;
 
@@ -339,6 +330,7 @@ int main(int argc, char** argv) {
     double simd_median_ms = 0.0;
     double partitioned_median_ms = 0.0;
     double multicore_median_ms = 0.0;
+    /* Each loop uses run -1 for the warmup and records runs 0 through RUNS - 1. */
     double run_times[RUNS];
 
     /* 1. Scalar Scoring Loop (when mode is scalar or both) */
@@ -400,16 +392,8 @@ int main(int argc, char** argv) {
             results_match = (topk[i].id == expected[i].id && topk[i].score == expected[i].score);
         if (!results_match) {
             fprintf(stderr, "Partitioned result differs from full-sort reference\n");
-            free(parts);
-            free(topk);
-            free(scratch);
-            free(work);
-            free(expected);
-            free(normalized_vectors);
-            free(normalized_query);
-            free(results);
-            free_movie_corpus(corpus);
-            return 1;
+            exit_status = 1;
+            goto cleanup;
         }
         shown = topk;
     }
@@ -429,7 +413,7 @@ int main(int argc, char** argv) {
             double run_end = get_time_ms();
             if (mt != MT_OK) {
                 fprintf(stderr, "Multicore search failed: %s\n", mt_status_to_string(mt));
-                rc = 1;
+                exit_status = 1;
                 goto cleanup;
             }
             if (run >= 0)
@@ -447,13 +431,13 @@ int main(int argc, char** argv) {
             ok = (matches[i].id == expected[i].id && matches[i].score == expected[i].score);
         if (!ok) {
             fprintf(stderr, "Multicore result differs from full-sort reference\n");
-            rc = 1;
+            exit_status = 1;
             goto cleanup;
         }
     }
 
     printf("movies=%u dimension=%u query=%" PRIu64 " K=%" PRIu64 " runs=%d warmups=1\n",
-           corpus->num_movies, corpus->vector_dim, id, k, RUNS);
+           corpus->num_movies, corpus->vector_dim, query_id, k, RUNS);
 
     if (mode == MODE_SCALAR) {
         printf("candidate_normalization_ms=%.6f query_median_ms=%.6f\n",
@@ -502,5 +486,5 @@ cleanup:
     free(normalized_query);
     free(results);
     free_movie_corpus(corpus);
-    return rc;
+    return exit_status;
 }

@@ -124,6 +124,7 @@ def write_mve1_binary(filepath, movies_data, vector_dim=VECTOR_DIM):
     return actual_size
 
 def main():
+    """Encode the sample plots and write the sample MVE1 corpus."""
     print(f"Loading tokenizer & model: {MODEL_NAME}...")
     tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
     model = SentenceTransformer(MODEL_NAME)

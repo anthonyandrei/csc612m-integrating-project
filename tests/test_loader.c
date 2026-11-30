@@ -292,6 +292,7 @@ static int test_swapped_vectors_detected(void) {
     return 1;
 }
 
+/** Run the loader validation suite and return 1 if any check fails. */
 int main(void) {
     printf("=========================================================\n");
     printf(" Movie Vector Loader & Input Contract Test Suite\n");
