@@ -7,6 +7,7 @@ This command-line program finds similar movies by comparing their plot embedding
 ## Final report
 
 - [Project report](docs/project-report.md)
+- [Project report video](https://drive.google.com/file/d/162-6UkgrapOgT_f1z5b2WkLdyxZsifQu/view?usp=sharing)
 - [Source and Visual Studio build](Project1.sln)
 - [Correctness output and benchmark logs](docs/benchmark/README.md)
 
